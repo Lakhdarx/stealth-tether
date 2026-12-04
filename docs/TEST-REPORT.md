@@ -55,6 +55,15 @@ The PC stayed on Wi-Fi the whole time; "internet through the phone" was checked 
   "Can't reach ..." and a red icon, as designed. Tethering back on + Reconnect now: connected. PASS
 - FIXED (v2026.12.04.2113): the red "Can't reach" message was cut after 2 lines; the popup now grows to fit the text.
 
+- Phone Bluetooth off (= out of range), Stealth ON: popups as designed, reconnected by itself once Bluetooth and
+  tethering were back on. PASS
+- Stealth ON while tethering is off: works (retries, fails with a message, auto-reconnect connects once tethering is
+  on), but the popups were wrong. FIXED (v2026.12.04.2129):
+  - "Waiting... (try 2, up to 15 s more)": the countdown was stale (one try can take ~30 s). Now just "(try 2)".
+  - the red message showed the technical reason ("Clicked 'Connect using > Access point' but..."). Now plain words;
+    the reason stays in the log.
+  - 2 s later auto-reconnect replaced it with "Phone connection dropped" (the link was never up). Now auto-reconnect
+    starts quietly ~20 s later after a failed Stealth ON.
+
 ### Not covered yet (needs the user)
 - Uninstall / clean up end to end (Windows prompts).
-- Phone side: phone Bluetooth off / out of range; Stealth ON while tethering is off.

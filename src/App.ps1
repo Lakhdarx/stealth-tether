@@ -178,16 +178,16 @@ function Enable-Stealth([switch]$NoUi) {
     try { $r = Connect-PhonePan $phone.Name }
     catch {
       $err = $_.Exception.Message; Write-Log "Connect attempt $i failed: $err"
-      $left = [int]($deadline - (Get-Date)).TotalSeconds
-      if ($left -le 0) { break }
-      Show-Step "Waiting for $($phone.Name) to get ready... (try $($i + 1), up to $left s more)"
+      if ((Get-Date) -ge $deadline) { break }
+      # no seconds countdown: one try can take up to ~30 s (the phone gets 25 s to answer), so it would be wrong
+      Show-Step "Waiting for $($phone.Name) to get ready... (try $($i + 1))"
       Wait-Ui 3000
     }
   }
   if (-not $r) {
-    # "No 'Access point' option" = Windows doesn't see the phone sharing internet over Bluetooth right now
-    $hint = if ($err -match "No 'Access point' option") { 'the phone is not sharing internet over Bluetooth' } else { $err }
-    throw "Could not connect to $($phone.Name): $hint. On the phone, turn on Bluetooth AND Bluetooth tethering (turning Bluetooth off also turns tethering off). The app keeps retrying in the background."
+    # both "No 'Access point' option" and "didn't come up within 25 s" mean the phone isn't sharing internet over
+    # Bluetooth right now; the technical reason is in the log (Connect attempt N failed: ...)
+    throw "Couldn't connect to $($phone.Name). On the phone, turn on Bluetooth AND Bluetooth tethering (turning Bluetooth off also turns tethering off). The app keeps retrying in the background."
   }
   Write-Log "Connect: $r"
   # right after (re)connecting, the phone hands out the address/route; that took 10-30 s (2026-12-03 18:03, 18:08)
@@ -435,7 +435,15 @@ function Start-Tray {
   }
 
   $doOn  = { & $runAction { $p = (Get-Config).PhoneName
-      if (Enable-Stealth) { "Stealth ON. You're online through $p." }
+      try { $ok = Enable-Stealth }
+      catch {
+        # Stealth is ON but the phone didn't connect: auto-reconnect takes over, but quietly. The red message just
+        # shown already says what to do; a "Phone connection dropped" popup 2 s later (the link was never up)
+        # replaced it before it could be read (test 2026-12-04 21:25). First quiet try in ~20 s.
+        $script:ReconnectFails = 2; $script:DownCount = 2; $script:LastReconnect = (Get-Date).AddSeconds(-40)
+        throw
+      }
+      if ($ok) { "Stealth ON. You're online through $p." }
       else { throw "connected to $p, but no internet came through yet. Check mobile data on the phone; the app keeps trying." } } 'Stealth ON' }
   $doOff = { & $runAction { Disable-Stealth; 'Stealth OFF. Everything is back to normal.' } 'Stealth OFF' }
 
