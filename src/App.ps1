@@ -231,6 +231,13 @@ function Disable-Stealth {
   Save-Config $cfg
 }
 
+# Auto-reconnect: seconds to wait before the next try, after $Fails failed tries in a row (0 = link just dropped).
+function Get-ReconnectWait([int]$Fails) {
+  if ($Fails -le 0) { return 30 }
+  if ($Fails -eq 1) { return 20 }
+  return [int][Math]::Min(300, 30 * [Math]::Pow(2, $Fails - 1))   # 60, 120, 240, then every 5 min
+}
+
 function Get-StatusText {
   $cfg = Get-Config
   $pan = Get-PanStatus
@@ -502,15 +509,27 @@ function Start-Tray {
         if ((Get-PanStatus).Up) { $script:DownCount = 0; $script:ReconnectFails = 0 }
         else {
           $script:DownCount++
-          # Wait longer after each failed try: 30 s, 1, 2, 4, then every 5 min. Only the FIRST failure shows a
-          # message; later tries run quietly (red icon + tooltip), so a phone with Bluetooth/tethering off doesn't
-          # cause a popup every half minute (seen 2026-12-04 16:15-16:18).
-          $wait = [Math]::Min(300, 30 * [Math]::Pow(2, $script:ReconnectFails))
+          # Wait between tries: 20 s after the first failure (right after a drop the phone needs ~20 s before it
+          # offers "Access point"; test 2026-12-04 20:47), then 1, 2, 4 min, then every 5 min. Only the SECOND
+          # failure shows a message (the first is usually just the phone getting ready); later tries run quietly
+          # (red icon + tooltip), so a phone with tethering off doesn't cause a popup every minute.
+          $wait = Get-ReconnectWait $script:ReconnectFails
           if ($script:DownCount -ge 2 -and ((Get-Date) - $script:LastReconnect).TotalSeconds -ge $wait) {
-            $quiet = $script:ReconnectFails -gt 0
-            Write-Log "Auto-reconnect: phone link down, reconnecting (try $($script:ReconnectFails + 1))"
+            $quiet = $script:ReconnectFails -ne 0
             $script:Busy = $true
             try {
+              if ((Get-RadioState Bluetooth) -ne 'On') {
+                # Bluetooth got switched off during Stealth (e.g. airplane mode toggled by hand): nothing can
+                # reconnect until it's back on (test 2026-12-04 20:49: it stayed down for good). Switch it on and
+                # connect on a later tick, once the phone has had time to see the PC again.
+                Set-RadioState Bluetooth $true
+                Write-Log 'Auto-reconnect: Bluetooth was off, switched it back on'
+                if ((Get-BtTrayIcon)) { Set-BtTrayIcon $false }
+                if (-not $quiet) { & $refresh; Show-Step "Bluetooth was switched off. Switched it back on; reconnecting to $($cfg.PhoneName) in a moment..." }
+                $script:ReconnectFails = [Math]::Max(1, $script:ReconnectFails)
+                return
+              }
+              Write-Log "Auto-reconnect: phone link down, reconnecting (try $($script:ReconnectFails + 1))"
               if (-not $quiet) { & $refresh; Show-Step "Phone connection dropped. Reconnecting to $($cfg.PhoneName)..." }
               $r = Connect-PhonePan $cfg.PhoneName
               Write-Log "Auto-reconnect: $r"
@@ -518,9 +537,10 @@ function Start-Tray {
               Show-Step "Reconnected to $($cfg.PhoneName)." -Done
             } catch {
               $script:ReconnectFails++
-              $next = [int]([Math]::Min(300, 30 * [Math]::Pow(2, $script:ReconnectFails)))
-              Write-Log "Auto-reconnect failed: $($_.Exception.Message) (next try in $next s)"
-              if (-not $quiet) {
+              Write-Log "Auto-reconnect failed: $($_.Exception.Message) (next try in $(Get-ReconnectWait $script:ReconnectFails) s)"
+              if (-not $quiet) {   # replaces the "Reconnecting..." popup, which would otherwise stay up
+                Show-Step "Waiting for $($cfg.PhoneName) to get ready... trying again in $(Get-ReconnectWait $script:ReconnectFails) s." -Done
+              } elseif ($script:ReconnectFails -eq 2) {
                 Show-Step "Can't reach $($cfg.PhoneName). On the phone, check that Bluetooth AND Bluetooth tethering are on (turning Bluetooth off also turns tethering off). Retrying in the background." -Fail
               }
             } finally {
