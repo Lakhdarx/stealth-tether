@@ -15,7 +15,11 @@
 - [x] ~~Stealth ON reports "failed" too early~~: fixed 2026-12-04 11:12 (v2026.12.04.1112), it keeps trying for 45 s
   and says "Waiting for <phone> to get ready..." meanwhile. Not yet seen in a real Stealth ON.
 - [x] ~~"Update tile disguise" after every app update~~: fixed 2026-12-04, compares a disguise-only fingerprint.
-- [ ] **Test Uninstall / clean up end to end** (only code-reviewed so far). Needs a re-setup afterwards.
+- [ ] **Tests left after the 2026-12-04 session** (docs/TEST-REPORT.md), postponed:
+  - Uninstall / clean up end to end (only code-reviewed so far), then reinstall + "Set up tile disguise"
+  - Uninstall that also removes Windhawk
+  - Fresh-PC first run: no phone chosen yet / no paired phone (needs a second PC or unpairing the phone)
+  - Start with Windows after a reboot
 - [x] ~~Watch a real Stealth ON with a slow phone~~: seen 2026-12-04 21:25 (tethering off): waits, retries, then a clear message.
 - [ ] **Unpaired phone may still be offered**: `Get-NapPhones` uses `Get-PnpDevice` without `-PresentOnly`, so a phone
   removed from Bluetooth may still be listed and "Saved phone is no longer paired" never triggers. Needs a test with
