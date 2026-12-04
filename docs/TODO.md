@@ -30,5 +30,10 @@
   an unpaired phone before changing (Bluetooth-off devices must still be found).
 - [ ] **Screen readers still see the real state** (UI Automation): the Bluetooth switch reports "On" and device rows
   "State Connected" (docs/TEST-REPORT.md, finding 3). Minor.
+- [ ] Setup said "Prebuilt ... is blocked by Smart App Control" for a build SAC allowed minutes before (2026-12-05
+  00:46), then compiled a new one (30 s, worked). Likely the freshly copied file was still being scanned (seen in
+  testing: LoadLibrary error 126 for a few minutes). Log the error code and retry the prebuilt briefly
+  (Wait-SacAllowsDll) before compiling. Changes the disguise fingerprint, so bundle it with the next disguise change.
+- [ ] Hardware and connection properties: the **Copy** button still copies the Bluetooth adapter's details.
 - [ ] Elevated runs compile the C# parts with Add-Type, which uses the user's TEMP folder. Low risk (short window),
   but the elevated tasks could load precompiled types instead.
