@@ -310,6 +310,14 @@ function Start-Tray {
   if (-not $mutexOk) { Write-Log 'Tray already running; exiting.'; return }
 
   [System.Windows.Forms.Application]::EnableVisualStyles()
+  # Safety net: an error that escapes a menu/timer handler would show .NET's "Unhandled exception" dialog
+  # (seen 2026-12-04). Log it and show it in our own popup instead; the tray keeps running.
+  try { [System.Windows.Forms.Application]::SetUnhandledExceptionMode([System.Windows.Forms.UnhandledExceptionMode]::CatchException) } catch { }
+  [System.Windows.Forms.Application]::add_ThreadException({ param($s, $e)
+    try {
+      Write-Log "Unexpected error: $($e.Exception.Message)"
+      Show-Step "Something went wrong: $($e.Exception.Message) (details in the log)" -Fail
+    } catch { } })
   $script:Icons = @{
     Off     = New-DotIcon ([System.Drawing.Color]::FromArgb(120, 120, 120))
     On      = New-DotIcon ([System.Drawing.Color]::FromArgb(30, 160, 80))
@@ -337,15 +345,25 @@ function Start-Tray {
   # show a check mark once the tile disguise is set up (it's a one-time action, so the item stays clickable to redo it)
   # and say when it must be redone: the protected copy in Program Files is older than this app
   $menu.add_Opening({
-    $ok = Test-DisguiseInstalled
-    $pfVer = $null
-    # compare only the disguise code's fingerprint (see build.ps1), so an app-only update doesn't ask for this
-    if ($ok) { $pfVer = (Select-String -Path $script:PfScript -Pattern "^\`$DisguiseVersion = '(.+)'" -ErrorAction SilentlyContinue | Select-Object -First 1).Matches.Groups[1].Value }
-    $current = $ok -and $pfVer -and ($pfVer -eq $DisguiseVersion)
-    $miDisg.Checked = $current
-    $miDisg.Text = if (-not $ok) { 'Set up tile disguise...' }
-                   elseif (-not $current) { 'Update tile disguise (new version available)...' }
-                   else { 'Tile disguise set up (redo...)' }
+    # An exception in a WinForms event handler shows .NET's "Unhandled exception" dialog, so never let one out.
+    try {
+      $ok = Test-DisguiseInstalled
+      # compare only the disguise code's fingerprint (see build.ps1), so an app-only update doesn't ask for this.
+      # A protected copy older than 2026-12-04 11:29 has no $DisguiseVersion line at all (= needs the update).
+      $pfVer = $null
+      if ($ok) {
+        $hit = Select-String -Path $script:PfScript -Pattern "^\`$DisguiseVersion = '(.+)'" -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($hit) { $pfVer = $hit.Matches[0].Groups[1].Value }
+      }
+      $current = [bool]($ok -and $pfVer -and ($pfVer -eq $DisguiseVersion))
+      $miDisg.Checked = $current
+      $miDisg.Text = if (-not $ok) { 'Set up tile disguise...' }
+                     elseif (-not $current) { 'Update tile disguise (new version available)...' }
+                     else { 'Tile disguise set up (redo...)' }
+    } catch {
+      Write-Log "Menu refresh error: $_"
+      $miDisg.Text = 'Set up / update tile disguise...'
+    }
   })
 
   $script:LastNetCheck = [datetime]::MinValue
@@ -387,8 +405,14 @@ function Start-Tray {
       Write-Log "$Label failed: $($_.Exception.Message)"
       Show-Step "$Label didn't finish: $($_.Exception.Message)" -Fail
     } finally {
-      $script:Busy = $false; $script:LastNetCheck = [datetime]::MinValue; & $refresh
+      $script:Busy = $false; $script:LastNetCheck = [datetime]::MinValue
+      try { & $refresh } catch { Write-Log "Refresh error: $_" }
     }
+  }
+  # small menu actions that don't need the busy/status handling: log errors instead of crashing the handler
+  $safe = {
+    param([scriptblock]$Work, [string]$Label)
+    try { & $Work } catch { Write-Log "$Label failed: $($_.Exception.Message)"; Show-Step "$Label didn't work: $($_.Exception.Message)" -Fail }
   }
 
   $doOn  = { & $runAction { $p = (Get-Config).PhoneName
@@ -399,10 +423,10 @@ function Start-Tray {
   $miOn.add_Click($doOn)
   $miOff.add_Click($doOff)
   $miPhone.add_Click({ & $runAction { $p = Resolve-Phone -ForcePick; if ($p) { "Phone: $($p.Name)" } } 'Choose phone' })
-  $miAuto.add_Click({ $c = Get-Config; $c.AutoReconnect = -not [bool]$c.AutoReconnect; Save-Config $c; & $refresh })
-  $miStart.add_Click({
+  $miAuto.add_Click({ & $safe { $c = Get-Config; $c.AutoReconnect = -not [bool]$c.AutoReconnect; Save-Config $c; & $refresh } 'Auto-reconnect' })
+  $miStart.add_Click({ & $safe {
     if (-not (Test-Path $script:InstalledScript)) { Install-App $script:EntryScript }
-    Set-StartWithWindows (-not (Get-StartWithWindows)); & $refresh })
+    Set-StartWithWindows (-not (Get-StartWithWindows)); & $refresh } 'Start with Windows' })
   $miDisg.add_Click({ & $runAction {
       Show-Step 'Click Yes on the Windows prompt. Setup then takes up to 2 minutes; please wait.'
       if (Start-DisguiseSetup) {   # throws with the reason if it fails
@@ -410,7 +434,7 @@ function Start-Tray {
         if ((Get-Config).StealthOn) { [void](Set-TileDisguise $true) }
         'Tile disguise is set up.'
       } else { throw 'Setup was cancelled or failed (see log).' } } 'Tile disguise setup' })
-  $miLog.add_Click({ if (Test-Path $script:LogPath) { Start-Process notepad.exe $script:LogPath } })
+  $miLog.add_Click({ & $safe { if (Test-Path $script:LogPath) { Start-Process notepad.exe $script:LogPath } } 'Open log' })
   $miUninst.add_Click({
     if ($script:Busy) { Show-Step 'Still working on the last step... please wait.'; return }
     $a = [System.Windows.Forms.MessageBox]::Show(
@@ -424,7 +448,7 @@ function Start-Tray {
     if ($a -ne 'Yes') { return }
     $alsoWh = $false
     if (Test-Path "$script:WhDir\windhawk.exe") {
-      $others = Get-OtherWindhawkMods
+      $others = @(try { Get-OtherWindhawkMods } catch { Write-Log "Reading Windhawk mods failed: $_" })
       $note = if ($others.Count) { "`n`nNote: Windhawk also has other mods: $($others -join ', '). They would stop working." }
               else { "`n`nStealth Tether's mod is the only one in Windhawk." }
       $w = [System.Windows.Forms.MessageBox]::Show(
@@ -443,7 +467,7 @@ function Start-Tray {
 
   # left click = toggle
   $ni.add_MouseClick({ param($s, $e)
-    if ($e.Button -eq 'Left') { if ((Get-Config).StealthOn) { & $doOff } else { & $doOn } } })
+    if ($e.Button -eq 'Left') { & $safe { if ((Get-Config).StealthOn) { & $doOff } else { & $doOn } } 'Toggle' } })
 
   # status + auto-reconnect timer
   $timer = New-Object System.Windows.Forms.Timer
