@@ -72,14 +72,13 @@ function Get-PanStatus {
 # Real internet check (TCP to well-known hosts, no ping dependency).
 function Test-Internet {
   foreach ($h in @(@('1.1.1.1', 443), @('8.8.8.8', 53), @('www.msftconnecttest.com', 80))) {
+    $c = New-Object Net.Sockets.TcpClient
     try {
-      $c = New-Object Net.Sockets.TcpClient
       $t = $c.ConnectAsync($h[0], $h[1])
       $done = $false
       for ($i = 0; $i -lt 30 -and -not $done; $i++) { $done = $t.Wait(100); if ($script:UiPump) { & $script:UiPump } }
-      if ($done -and $c.Connected) { $c.Close(); return $true }
-      $c.Close()
-    } catch { }
+      if ($done -and $c.Connected) { return $true }
+    } catch { } finally { $c.Close() }   # also when the connect throws (no socket leak every 30 s)
   }
   return $false
 }

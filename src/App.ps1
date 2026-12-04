@@ -42,7 +42,11 @@ function Get-Config {
 }
 
 function Save-Config($cfg) {
-  $cfg | ConvertTo-Json -Depth 5 | Set-Content -Path $script:ConfigPath -Encoding UTF8
+  # write a temp file, then swap it in: a crash or power cut mid-write can't leave a broken config.json
+  # (that would lose the saved state Stealth OFF needs to put airplane mode / Wi-Fi / Bluetooth back)
+  $tmp = "$script:ConfigPath.tmp"
+  $cfg | ConvertTo-Json -Depth 5 | Set-Content -Path $tmp -Encoding UTF8
+  Move-Item $tmp $script:ConfigPath -Force
 }
 
 # ---------------- phone selection ----------------

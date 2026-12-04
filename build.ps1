@@ -27,6 +27,12 @@ $sb = New-Object System.Text.StringBuilder
 #>
 param([string]`$Action = '')
 `$ErrorActionPreference = 'Stop'
+# Elevated (scheduled tasks, setup): load PowerShell modules only from admin-protected folders. PSModulePath starts
+# with the user's own Documents\WindowsPowerShell\Modules, which any normal program can write to, so a module planted
+# there (e.g. a fake NetAdapter) would otherwise run with admin rights.
+if (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+  `$env:PSModulePath = "`$PSHOME\Modules;`$env:ProgramFiles\WindowsPowerShell\Modules"
+}
 `$Version = '$Version'
 `$DisguiseVersion = '$DisguiseVersion'
 `$script:EntryScript = `$PSCommandPath

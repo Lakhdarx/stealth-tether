@@ -163,12 +163,15 @@ function Test-DisguiseInstalled {
 function Set-TileDisguise([bool]$On) {
   if (-not (Test-DisguiseInstalled)) { Write-Log 'Tile disguise skipped: not set up (menu: Set up tile disguise...).'; return $false }
   $name = if ($On) { $script:TaskOn } else { $script:TaskOff }
+  $t0 = (Get-Date).AddSeconds(-1)   # LastRunTime has whole seconds
   Start-ScheduledTask -TaskPath $script:TaskFolder -TaskName $name
-  # wait for it to finish (registry values + possibly an adapter restart)
+  # wait for it to finish (registry values + possibly an adapter restart). Only trust "not running" once this run
+  # has started (LastRunTime updated); on a slow PC the task can still say Ready for a moment after the start.
   for ($i = 0; $i -lt 120; $i++) {
     Wait-Ui 250
     $st = (Get-ScheduledTask -TaskPath $script:TaskFolder -TaskName $name).State
-    if ("$st" -ne 'Running') { break }
+    $started = (Get-ScheduledTaskInfo -TaskPath $script:TaskFolder -TaskName $name).LastRunTime -ge $t0
+    if ("$st" -ne 'Running' -and ($started -or $i -ge 12)) { break }
   }
   $res = (Get-ScheduledTaskInfo -TaskPath $script:TaskFolder -TaskName $name).LastTaskResult
   Write-Log "Tile disguise $(if ($On) {'ON'} else {'OFF'}) (task result $res)"
@@ -192,6 +195,7 @@ function Install-Windhawk {
   for ($i = 0; $i -lt 600 -and -not (Test-Path "$script:WhDir\windhawk.exe"); $i++) { Start-Sleep 2 }
   # the silent installer can return before it's done
   while (Get-Process windhawk_setup -ErrorAction SilentlyContinue) { Start-Sleep 2 }
+  Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue   # the downloaded installer
   if (-not (Test-Path "$script:WhDir\windhawk.exe")) { throw 'Windhawk install failed' }
 }
 
