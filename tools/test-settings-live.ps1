@@ -77,6 +77,19 @@ try {
   while ((Get-Date) -lt $end -and -not (Test-Path "$tr\live-undo.flag")) {
     if (Test-Path "$tr\live-apply.flag") {
       Remove-Item "$tr\live-apply.flag" -ErrorAction SilentlyContinue
+      # live-dll.txt = switch to another test build (file name only, taken from the project's dev\mod folder)
+      $swap = "$tr\live-dll.txt"
+      if (Test-Path $swap) {
+        $nm = (Get-Content $swap -Raw).Trim(); Remove-Item $swap -ErrorAction SilentlyContinue
+        $p = Join-Path "$root\dev\mod" $nm
+        if ($nm -match '^stealth-tether-styler_\d+\.\d+\.\d+_\d+\.dll$' -and (Test-Path $p)) {
+          if (-not (Test-Path "$modsDir\$nm")) { Copy-Item $p "$modsDir\$nm" }
+          Set-ItemProperty $mk -Name LibraryFileName -Value $nm -Type String
+          Set-ItemProperty $mk -Name Version -Value ([regex]::Match($nm, '_(\d+\.\d+\.\d+)_').Groups[1].Value) -Type String
+          Write-Out "switched to build $nm"
+          Update-Mod -Reload -RestartSettings
+        } else { Write-Out "live-dll.txt: not a build in dev\mod: $nm" }
+      }
       $null = Remove-TestStyles
       try { Write-Out "re-applied $(Add-TestStyles) test rules" } catch { Write-Out "rules error: $_" }
       $restart = (Get-Content "$tr\live-apply.flag.restart" -ErrorAction SilentlyContinue) -eq '1'

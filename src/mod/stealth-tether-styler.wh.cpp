@@ -2,7 +2,7 @@
 // @id              stealth-tether-styler
 // @name            Stealth Tether Styler (Notification Center Styler 1.8 + [has:])
 // @description     Customize the Notification Center and Action Center with themes contributed by others or create your own
-// @version         1.8.2
+// @version         1.8.3
 // @author          m417z
 // @github          https://github.com/m417z
 // @twitter         https://twitter.com/m417z
@@ -19,7 +19,8 @@
 // Changes: target matchers accept [has:A|B] = the element contains an element whose
 // AutomationProperties.Name, AutomationId or TextBlock text is A or B (plus a delayed re-check, also used when a
 // matched property isn't set yet); works in the Settings app too (SystemSettings.exe); optional tree dump
-// (stDumpTree). See tools\make-patched-styler.ps1.
+// (stDumpTree); 1.8.3: [after:A|B~S] = a row in a run of sibling rows started by A/B, ended by S.
+// See tools\make-patched-styler.ps1.
 //
 // For bug reports and feature requests, please open an issue here:
 // https://github.com/ramensoftware/windhawk-mods/issues
@@ -4913,6 +4914,9 @@ struct ElementMatcher {
     PropertyValuesMaybeUnresolved propertyValues;
     // Stealth Tether: [has:A|B] -- names/automation ids of a required descendant.
     std::vector<std::wstring> hasDescendant;
+    // Stealth Tether 1.8.3: [after:A|B~S] -- see StInRunAfter.
+    std::vector<std::wstring> afterStart;
+    std::vector<std::wstring> afterStop;
 };
 
 // A `Property[@VisualState][:]=value` rule that sets a control property.
@@ -9195,6 +9199,8 @@ std::optional<double> UnboxedPropertyValueAsNumeric(
 // Stealth Tether: set when a [has:] check fails, so ApplyCustomizations can re-check later.
 thread_local bool g_stHasPending = false;
 thread_local bool g_stInHasRetry = false;
+// 1.8.3: the pending check came from an [after:] rule (more passes allowed)
+thread_local bool g_stAfterPending = false;
 
 bool StHasDescendant(DependencyObject parent,
                      const std::vector<std::wstring>& wanted,
@@ -9230,6 +9236,82 @@ bool StHasDescendant(DependencyObject parent,
     return false;
 }
 
+// Stealth Tether 1.8.3: [after:A|B~S] matches a list row that belongs to a "run" of sibling rows started by a row
+// containing A or B and ended by a separator row containing S. For flat lists such as Settings > Network >
+// Hardware and connection properties, where every adapter is a run of rows (Name, Description, ...) followed by
+// two separator rows, all siblings of one panel. Scans the earlier siblings, nearest first: a row with A/B before
+// any row with S = match. A separator row skips the separators right before it first, so the separators that end
+// the run are matched too.
+bool StHasFilledText(DependencyObject parent, int depth) {
+    if (depth > 12) {
+        return false;
+    }
+    int count = Media::VisualTreeHelper::GetChildrenCount(parent);
+    for (int i = 0; i < count; i++) {
+        auto child = Media::VisualTreeHelper::GetChild(parent, i);
+        if (!child) {
+            continue;
+        }
+        if (auto tb = child.try_as<Controls::TextBlock>()) {
+            if (!tb.Text().empty()) {
+                return true;
+            }
+        }
+        if (StHasFilledText(child, depth + 1)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 1 = in the run, 0 = not, -1 = can't tell yet (a row on the way isn't filled in yet: deciding then hid the rows of
+// the adapters AFTER the Bluetooth one, because their separators weren't recognisable yet; test 2026-12-05 00:16)
+int StInRunAfter(FrameworkElement element, const ElementMatcher& matcher) {
+    // the "row" is the element, or the nearest ancestor (up to 3 levels) that shares its parent with siblings: a rule
+    // can then sit on a row's inner control, which is created only once the row is filled in (the rows themselves
+    // are created empty and filled later, so a rule on them never saw the text: test 2026-12-04 23:57)
+    DependencyObject row = element;
+    auto parent = Media::VisualTreeHelper::GetParent(row);
+    for (int up = 0; up < 3 && parent && Media::VisualTreeHelper::GetChildrenCount(parent) == 1; up++) {
+        row = parent;
+        parent = Media::VisualTreeHelper::GetParent(row);
+    }
+    if (!parent) {
+        return -1;
+    }
+    int count = Media::VisualTreeHelper::GetChildrenCount(parent);
+    int idx = -1;
+    for (int i = 0; i < count; i++) {
+        if (Media::VisualTreeHelper::GetChild(parent, i) == row) {
+            idx = i;
+            break;
+        }
+    }
+    if (idx < 0) {
+        return -1;
+    }
+    int i = idx;
+    if (StHasDescendant(row, matcher.afterStop, 0)) {
+        i = idx - 1;
+        while (i >= 0 && StHasDescendant(Media::VisualTreeHelper::GetChild(parent, i), matcher.afterStop, 0)) {
+            i--;
+        }
+    }
+    for (; i >= 0; i--) {
+        auto child = Media::VisualTreeHelper::GetChild(parent, i);
+        if (StHasDescendant(child, matcher.afterStart, 0)) {
+            return 1;
+        }
+        if (StHasDescendant(child, matcher.afterStop, 0)) {
+            return 0;
+        }
+        if (!StHasFilledText(child, 0)) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
 bool TestElementMatcher(FrameworkElement element,
                         ElementMatcher& matcher,
                         VisualStateGroup* visualStateGroup,
@@ -9261,6 +9343,19 @@ bool TestElementMatcher(FrameworkElement element,
     if (!matcher.hasDescendant.empty()) {
         if (!StHasDescendant(element, matcher.hasDescendant, 0)) {
             g_stHasPending = true;
+            return false;
+        }
+    }
+
+    if (!matcher.afterStart.empty()) {
+        int run = StInRunAfter(element, matcher);
+        if (run != 1) {
+            if (run < 0) {
+                // rows are filled in a moment after they appear (a fresh page open missed them, test
+                // 2026-12-04 23:55): re-check a few more times than [has:] does
+                g_stHasPending = true;
+                g_stAfterPending = true;
+            }
             return false;
         }
     }
@@ -11622,6 +11717,7 @@ void StScheduleHasRetry(ElementId elementId,
         }
         g_stInHasRetry = true;
         g_stHasPending = false;
+        g_stAfterPending = false;
         try {
             ApplyCustomizations(elementId, el,
                                 fallback.empty() ? nullptr : fallback.c_str());
@@ -11629,8 +11725,9 @@ void StScheduleHasRetry(ElementId elementId,
             Wh_Log(L"[has:] retry error %08X", winrt::to_hresult());
         }
         bool stillPending = g_stHasPending;
+        bool afterPending = g_stAfterPending;
         g_stInHasRetry = false;
-        if (stillPending && pass < 2) {
+        if (stillPending && pass < (afterPending ? 8 : 2)) {
             StScheduleHasRetry(elementId, el,
                                fallback.empty() ? nullptr : fallback.c_str(),
                                pass + 1);
@@ -12122,6 +12219,33 @@ ElementMatcher ElementMatcherFromString(std::wstring_view str) {
                 if (rule.length() == 0) {
                     throw std::runtime_error(
                         "Bad target syntax, empty property");
+                }
+
+                if (rule.substr(0, 6) == L"after:") {
+                    auto spec = rule.substr(6);
+                    auto tilde = spec.find(L'~');
+                    if (tilde == spec.npos) {
+                        throw std::runtime_error("Bad target syntax, after: needs ~");
+                    }
+                    for (int part = 0; part < 2; part++) {
+                        auto list = part == 0 ? spec.substr(0, tilde) : spec.substr(tilde + 1);
+                        auto& out = part == 0 ? result.afterStart : result.afterStop;
+                        while (!list.empty()) {
+                            auto bar = list.find(L'|');
+                            auto one = TrimStringView(list.substr(0, bar));
+                            if (!one.empty()) {
+                                out.push_back(std::wstring(one));
+                            }
+                            if (bar == list.npos) {
+                                break;
+                            }
+                            list = list.substr(bar + 1);
+                        }
+                    }
+                    if (result.afterStart.empty() || result.afterStop.empty()) {
+                        throw std::runtime_error("Bad target syntax, empty after:");
+                    }
+                    break;
                 }
 
                 if (rule.substr(0, 4) == L"has:") {

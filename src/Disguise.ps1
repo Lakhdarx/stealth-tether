@@ -138,8 +138,14 @@ function New-SettingsDisguiseStyles([bool]$Dark = (Test-DarkMode), [string]$OffT
   $pan = @('Bluetooth Network Connection') + @(Get-ChildItem $netKey -ErrorAction SilentlyContinue |
       ForEach-Object { Get-ItemProperty "$($_.PSPath)\Connection" -ErrorAction SilentlyContinue } |
       Where-Object PnPInstanceId -match 'MS_BTHPAN' | ForEach-Object Name) |
-    Where-Object { $_ -and $_ -notmatch '[\[\],=>]' } | Select-Object -Unique
+    Where-Object { $_ -and $_ -notmatch '[\[\],=>|~]' } | Select-Object -Unique   # characters with a meaning in rules
   $list += [pscustomobject]@{ Target = (@(foreach ($n in $pan) { "SystemSettings.View.SettingsExpander[AutomationProperties.AutomationId=SystemSettings_Network_Adapter_Item_$($n)_SettingsExpander]" }) -join ', '); Styles = @('Visibility=Collapsed') }
+  # ... > Hardware and connection properties: one flat list of rows for all adapters (Name, Description, MAC, IP, ...
+  # then two empty separator rows). With Bluetooth really off the Bluetooth adapter's rows aren't there, so hide them:
+  # mod 1.8.3's [after:A~S] matches each row from the one with the adapter's name/description to its separators.
+  # The rule sits on the row's inner LabeledStringControl: the rows are created empty and filled in later.
+  $start = (@($pan) + 'Bluetooth Device (Personal Area Network)') -join '|'
+  $list += [pscustomobject]@{ Target = "SystemSettings.View.ExpandItemsControl[AutomationProperties.AutomationId=SystemSettings_Network_Status_Properties_ItemsControl] > ItemsPresenter > StackPanel > ContentPresenter > SystemSettings.View.LabeledStringControl[after:$start~SystemSettings_Users_ConnectedLocal_ValueTextBlock]"; Styles = @('Visibility=Collapsed') }
   return $list
 }
 

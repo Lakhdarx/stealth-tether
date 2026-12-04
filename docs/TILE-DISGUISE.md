@@ -82,6 +82,7 @@ Security note: the tasks only run the protected copy in Program Files with fixed
 | Taskbar tooltip, Quick Settings tile, Settings > Network & internet main page | nothing | hidden |
 | Control Panel > Network Connections | "Bluetooth Network Connection - Connected to <phone>" | visible |
 | Settings > Network & internet > Advanced network settings | "Bluetooth Network Connection" in the adapter list | **hidden** since 2026-12-04 (the row is gone, like real Bluetooth off) |
+| Settings > ... > Advanced network settings > Hardware and connection properties | a "Bluetooth Network Connection" block (description, MAC, status, DNS) | **hidden** since 2026-12-05 (mod 1.8.3) |
 | Task Manager > Performance | "Bluetooth PAN" with the IP address | visible |
 | Settings > Bluetooth & devices (+ Home page card) | Bluetooth switch "On"; Devices: "<phone> - Connected, using Personal Area Network" | **hidden** since 2026-12-04 (looks like real Bluetooth off) |
 
@@ -144,3 +145,17 @@ listed), so the disguise collapses it:
 connection whose PnPInstanceId has `MS_BTHPAN`), so a renamed or translated adapter is covered too (after "Update tile
 disguise"). Matching the description text instead (`SettingsExpander[has:Bluetooth Device (Personal Area Network)]`)
 did not work: the row's content arrives after the mod's re-checks.
+
+## Settings > ... > Hardware and connection properties (built in 2026-12-05, mod 1.8.3)
+With Bluetooth really off the Bluetooth adapter isn't listed. The page is ONE flat list of rows for all adapters
+(`ExpandItemsControl#SystemSettings_Network_Status_Properties_ItemsControl > ItemsPresenter > StackPanel >
+ContentPresenter` rows: Name, Description, MAC, ..., then two empty separator rows with the TextBlock id
+`SystemSettings_Users_ConnectedLocal_ValueTextBlock`), so no element holds "the Bluetooth block".
+Mod 1.8.3 adds `[after:A|B~S]`: a row matches if, looking at the earlier rows nearest first, one containing A/B comes
+before one containing S (a separator row first skips the separators right before it, so the run's own separators
+match too). Lessons from testing:
+- a rule on the rows (ContentPresenter) never fired on a fresh page open: rows are created empty and filled later,
+  after all re-checks. On the row's inner `SystemSettings.View.LabeledStringControl` it works (created when filled).
+- deciding while an earlier row is still empty hid the adapters AFTER Bluetooth (their separators weren't
+  recognisable yet), so an unfilled row means "can't tell yet, re-check" (up to 8 passes).
+- the page's **Copy** button still copies the Bluetooth adapter's details (it reads the data, not the screen).

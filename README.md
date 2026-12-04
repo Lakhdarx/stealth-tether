@@ -28,8 +28,8 @@ Another click puts everything back the way it was.
   - Settings > Bluetooth & devices (and the Home page's Bluetooth card): looks like real Bluetooth off. The switch
     shows Off and ignores clicks and the keyboard, and every Bluetooth device says "Bluetooth is turned off", with no
     green dot. Non-Bluetooth devices are left alone.
-  - Settings > Network & internet > Advanced network settings: the "Bluetooth Network Connection" adapter is not
-    listed, as with Bluetooth really off.
+  - Settings > Network & internet > Advanced network settings (and its "Hardware and connection properties" page):
+    the "Bluetooth Network Connection" adapter is not listed, as with Bluetooth really off.
 - **Portable**: one PowerShell file, nothing to compile on the target PC; no unsigned .exe, so Smart App Control
   doesn't block it.
 - **Fully reversible**: Uninstall / clean up removes everything it added ([UNDO.md](UNDO.md)).
@@ -89,4 +89,4 @@ More: [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) · [DECISIONS.md](DECISIONS.m
 GPL-3.0 ([LICENSE](LICENSE)).
 `src/mod/stealth-tether-styler.wh.cpp` is based on
 [Windows 11 Notification Center Styler](https://github.com/ramensoftware/windhawk-mods) 1.8 by m417z (GPL-3.0),
-with one addition (the `[has:]` matcher). [Windhawk](https://windhawk.net) is by Ramen Software.
+with additions (the `[has:]` and `[after:]` matchers, Settings app support). [Windhawk](https://windhawk.net) is by Ramen Software.

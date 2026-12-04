@@ -356,6 +356,10 @@ Patch @'
     }
 '@
 
+# 10) (1.8.3, made directly in src\mod\stealth-tether-styler.wh.cpp, not by this script) the [after:A|B~S] matcher:
+#     StInRunAfter / StHasFilledText, the afterStart/afterStop fields, its parser branch next to has:, and up to 8
+#     re-check passes for it (g_stAfterPending). See the comments there.
+
 # 9) (1.8.2) an unset property in a matcher (e.g. an AutomationId given a moment later) is re-checked like [has:]
 Patch @'
         } else if (value == DependencyProperty::UnsetValue()) {
