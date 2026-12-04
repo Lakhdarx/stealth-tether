@@ -3,9 +3,10 @@
 - [ ] **French / non-English Windows** (postponed: needs a French PC to test). English-only today:
   - Devices and Printers menu texts: "Connect using > Access point", "Disconnect from device network" (Core.ps1)
   - PAN adapter description "*Personal Area Network*" (Core.ps1, Disguise.ps1)
+  - Settings page disguise: status texts ("Connected", "Not connected", "Bluetooth is turned off", ...), "Connect"
   - Disguise: tile names `AutomationProperties.Name=Bluetooth` and the label text "Bluetooth" (disguise-styles.json)
 - [ ] **Light mode** (all work so far was tuned in dark mode). Rework and test everything in light mode: the Quick
-  Settings tile (the user says it differs in light mode) and the Settings page disguise (switch colors etc.).
+  Settings tile (the user says it differs in light mode) and the Settings page disguise (switch colors: light values are Windows' standard ones, untested).
 - [x] ~~Bluetooth tile position on other PCs~~: solved 2026-12-04, the tile is found by name, no position rules.
 - [x] ~~Stealth ON reports "failed" too early~~: fixed 2026-12-04 11:12 (v2026.12.04.1112), it keeps trying for 45 s
   and says "Waiting for <phone> to get ready..." meanwhile. Not yet seen in a real Stealth ON.

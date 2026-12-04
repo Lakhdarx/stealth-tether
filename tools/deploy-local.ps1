@@ -9,9 +9,10 @@ $out = Join-Path $proj 'dev\deploy-result.txt'
 try {
   $pre = Join-Path $env:LOCALAPPDATA 'StealthTether\prebuilt'
   New-Item -ItemType Directory -Force $pre | Out-Null
-  Get-ChildItem $pre -Filter *.dll -ErrorAction SilentlyContinue | Remove-Item -ErrorAction SilentlyContinue
+  Get-ChildItem $pre -Include *.dll, *.srchash -Recurse -ErrorAction SilentlyContinue | Remove-Item -ErrorAction SilentlyContinue
   foreach ($d in Get-ChildItem (Join-Path $proj 'dev\mod') -Filter *.dll -ErrorAction SilentlyContinue) {
     Copy-Item $d.FullName $pre; "prebuilt: $($d.Name)" | Out-File $out -Append -Encoding UTF8
+    if (Test-Path "$($d.FullName).srchash") { Copy-Item "$($d.FullName).srchash" $pre }   # which source it was built from
   }
   Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match 'StealthTether\\StealthTether\.ps1' -and $_.ProcessId -ne $PID } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }

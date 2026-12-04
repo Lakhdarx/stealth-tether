@@ -85,6 +85,51 @@ function New-DisguiseStyles([string[]]$Names, [string]$LabelText = 'Bluetooth', 
     $list += [pscustomobject]@{ Target = "$slot > * > StackPanel > TextBlock"; Styles = @($label) }
     $list += [pscustomobject]@{ Target = "$slot > * > StackPanel > ContentPresenter > TextBlock"; Styles = @($label) }
   }
+  return $list + @(New-SettingsDisguiseStyles -Dark $Dark)
+}
+
+# Settings app > Bluetooth & devices (main page cards, "View more devices", the Home page's Bluetooth card): made to
+# look like real Bluetooth OFF, copied from the real pages (2026-12-04, tools\dump-settings-page.ps1 with Bluetooth
+# off). Device names are not needed: rows are found by their Bluetooth status text. Verified live in dark mode;
+# docs\TILE-DISGUISE.md has the details and how each target was found.
+function New-SettingsDisguiseStyles([bool]$Dark = (Test-DarkMode), [string]$OffText = 'Bluetooth is turned off') {
+  $b = { param($col) "<SolidColorBrush Color=`"$col`" />" }
+  # Windows' Off switch: ControlAltFillColorSecondary / ControlStrongStrokeColorDefault / TextFillColorSecondary
+  # (dark: measured pixel-identical; light: Windows' light values, NOT tested yet, see docs\TODO.md)
+  $sw = if ($Dark) { @{ Fill = '#19000000'; Stroke = '#8BFFFFFF'; Knob = '#C5FFFFFF' } } else { @{ Fill = '#06000000'; Stroke = '#72000000'; Knob = '#9E000000' } }
+  $list = @()
+  # the Bluetooth switch and the Swift Pair switch: look Off, ignore clicks AND the keyboard (Space on the focused
+  # Bluetooth switch really turned Bluetooth off before mod 1.8.2 let IsTabStop apply)
+  foreach ($id in 'SystemSettings_Device_BluetoothRadioToggle_ToggleSwitch', 'SystemSettings_Device_BluetoothQuickPairToggle_ToggleSwitch') {
+    $t = "ToggleSwitch[AutomationProperties.AutomationId=$id]"
+    $list += [pscustomobject]@{ Target = $t; Styles = @('IsHitTestVisible=False', 'IsTabStop=False') }
+    $list += [pscustomobject]@{ Target = "$t > Grid"; Styles = @('IsHitTestVisible=False') }
+    $list += [pscustomobject]@{ Target = "$t > * > Grid#SwitchAreaGrid"; Styles = @('IsHitTestVisible=False') }
+    $list += [pscustomobject]@{ Target = "$t > * > ContentPresenter#OnContentPresenter"; Styles = @('Content=Off') }
+    $list += [pscustomobject]@{ Target = "$t > * > Rectangle#SwitchKnobBounds"; Styles = @("Fill:=$(& $b $sw.Fill)", "Stroke:=$(& $b $sw.Stroke)", 'StrokeThickness=1') }
+    # the knob is a Border; its Background (not a thick BorderBrush) gives a clean circle; -20.8 = the real Off spot
+    $list += [pscustomobject]@{ Target = "$t > * > Border#SwitchKnobOn"; Styles = @("Background:=$(& $b $sw.Knob)", 'BorderThickness=0', 'Width=12', 'Height=12', 'CornerRadius=6') }
+    $list += [pscustomobject]@{ Target = "$t > * > Grid#SwitchKnob"; Styles = @('Margin=-20.8,0,0,0') }
+  }
+  # "Discoverable as <PC name>" under the Bluetooth switch
+  $list += [pscustomobject]@{ Target = 'TextBlock[AutomationProperties.AutomationId=SystemSettings_Device_DiscoverableAs_DiscoverableAsTextBlock]'; Styles = @("Text=$OffText") }
+  # device status lines -> "Bluetooth is turned off", only inside device rows: main page cards (DevicesHeroControlButton),
+  # "View more devices" lists (WinUI ItemsRepeater; full class name needed). A device without a status (e.g. a
+  # 2.4 GHz keyboard dongle, not Bluetooth) is never touched, like on the real page.
+  $connected = 'Connected, using Personal Area Network', 'Connected', 'Connected voice, music', 'Connected music', 'Connected voice'
+  $statuses = $connected + @('Not connected', 'Paired')
+  $scopes = 'Microsoft.UI.Xaml.Controls.ItemsRepeater > *', 'Button#DevicesHeroControlButton > *'
+  $list += [pscustomobject]@{ Target = (@(foreach ($s in $scopes) { foreach ($x in $statuses) { "$s > TextBlock[Text=$x]" } }) -join ', '); Styles = @("Text=$OffText") }
+  # the Home page's "Bluetooth devices" card: its status text is filled in after the row appears, so it's found by its
+  # place in the row instead (this row type, EntityListItemControl, wasn't found on the network/devices pages)
+  $list += [pscustomobject]@{ Target = 'SystemSettings.View.EntityItem#EntityListItemControl > * > TextBlock[Grid.Column=1]'; Styles = @("Text=$OffText") }
+  # green "connected" dot (a TextBlock with the glyph U+EA3B): hidden where its row has a Bluetooth status
+  $dot = [string][char]0xEA3B
+  $hasStatus = 'has:' + (($connected + $OffText) -join '|')
+  $list += [pscustomobject]@{ Target = "Grid[$hasStatus] > TextBlock[Text=$dot], StackPanel[$hasStatus] > TextBlock[Text=$dot], Button#DevicesHeroControlButton > * > TextBlock[Text=$dot]"; Styles = @('Visibility=Collapsed') }
+  # Connect buttons greyed out, as with Bluetooth really off
+  $btnScopes = $scopes + 'SystemSettings.View.EntityItem#EntityListItemControl > *'
+  $list += [pscustomobject]@{ Target = (@(foreach ($s in $btnScopes) { "$s > Button[has:Connect]" }) -join ', '); Styles = @('IsEnabled=False') }
   return $list
 }
 
@@ -152,6 +197,12 @@ function Set-DisguiseSettings([bool]$On, [switch]$SkipPan) {
     Start-Sleep -Seconds 2   # let Windhawk unload the mod first, so the new ShellHost starts without it
     Get-Process ShellHost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Write-Log 'Quick Settings restarted (clean tiles)'
+    # Same for an open Settings app (Bluetooth page disguise): the disguised texts replaced Settings' own live values,
+    # so it is closed rather than left showing "Bluetooth is turned off". Opening it again shows the real state.
+    if (Get-Process SystemSettings -ErrorAction SilentlyContinue) {
+      Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+      Write-Log 'Settings app closed (clean Bluetooth page)'
+    }
   }
 }
 
@@ -241,26 +292,24 @@ function Install-StylerMod {
   $opts = [regex]::Match($src, '//\s*@compilerOptions\s+(.+)').Groups[1].Value.Trim() -split '\s+' | Where-Object { $_ }
   [IO.File]::WriteAllText("$appData\ModsSource\$script:ModId.wh.cpp", $src)   # where Windhawk keeps mod sources
 
+  # A build is only reused when it was made from exactly this source (SourceHash), not just the same version number:
+  # during development several different 1.8.2 builds existed, and an old one lacked fixes (2026-12-04).
+  $srcHash = Get-SourceHash $src
   $reg = Get-ItemProperty $script:WhModsKey -ErrorAction SilentlyContinue
   $old = $reg.LibraryFileName
   $dllName = $null
-  if ($old -and $reg.Version -eq $ver -and (Test-Path "$modsDir\$old") -and (Test-SacAllowsDll "$modsDir\$old")) {
+  if ($old -and $reg.Version -eq $ver -and $reg.SourceHash -eq $srcHash -and (Test-Path "$modsDir\$old") -and (Test-SacAllowsDll "$modsDir\$old")) {
     $dllName = $old
-    Write-Log "Keeping mod build $old (Smart App Control allows it)"
+    Write-Log "Keeping mod build $old (same source, Smart App Control allows it)"
   }
 
-  # 1) reuse a DLL of this version that Smart App Control already allows (the registered one first)
-  $existing = if ($dllName) { @() } else { @(Get-ChildItem $modsDir -Filter "$($script:ModId)_$($ver)_*.dll" -ErrorAction SilentlyContinue |
-    Sort-Object @{ e = { $_.Name -ne $old } }, LastWriteTime) }
-  foreach ($e in $existing) {
-    if (Test-SacAllowsDll $e.FullName) { $dllName = $e.Name; Write-Log "Reusing mod build $dllName (Smart App Control allows it)"; break }
-    Write-Log "Mod build $($e.Name) is blocked by Smart App Control"
-  }
-
-  # 1b) a build made earlier (tools\compile-mod.ps1) that Smart App Control already trusts: saves the minutes a brand
-  #     new build waits for its reputation check. Same file = same hash = same verdict.
+  # 1) a build made earlier from this source (tools\compile-mod.ps1 writes <dll>.srchash next to it) that Smart App
+  #    Control already trusts: saves the minutes a brand new build waits for its reputation check. Same file = same
+  #    hash = same verdict. (Compiling again gives a different file: the linker embeds a timestamp.)
   if (-not $dllName) {
     foreach ($p in @(Get-ChildItem "$env:LOCALAPPDATA\StealthTether\prebuilt" -Filter "$($script:ModId)_$ver*.dll" -ErrorAction SilentlyContinue)) {
+      $side = Get-Content "$($p.FullName).srchash" -ErrorAction SilentlyContinue
+      if ("$side".Trim() -ne $srcHash) { Write-Log "Prebuilt $($p.Name) was made from another source, skipped"; continue }
       if (-not (Test-SacAllowsDll $p.FullName)) { Write-Log "Prebuilt $($p.Name) is blocked by Smart App Control"; continue }
       $name = '{0}_{1}_{2}.dll' -f $script:ModId, $ver, (Get-Random -Minimum 100000 -Maximum 999999)
       Copy-Item $p.FullName "$modsDir\$name"
@@ -303,8 +352,10 @@ function Install-StylerMod {
   New-Item $script:WhModsKey -Force | Out-Null
   $vals = [ordered]@{
     LibraryFileName = $dllName; Disabled = 0; LoggingEnabled = 0; DebugLoggingEnabled = 0
-    Include = 'ShellExperienceHost.exe|ShellHost.exe'; Exclude = ''; IncludeCustom = ''; ExcludeCustom = ''
+    # SystemSettings.exe = the Settings app (Bluetooth & devices page disguise, since 2026-12-04)
+    Include = 'ShellExperienceHost.exe|ShellHost.exe|SystemSettings.exe'; Exclude = ''; IncludeCustom = ''; ExcludeCustom = ''
     IncludeExcludeCustomOnly = 0; PatternsMatchCriticalSystemProcesses = 0; Architecture = 'x86-64'; Version = $ver
+    SourceHash = $srcHash
   }
   foreach ($k in $vals.Keys) {
     $v = $vals[$k]
@@ -343,6 +394,13 @@ function Remove-OldStylerMod {
 
 # The patched styler source: built into dist\StealthTether.ps1 by build.ps1 ($script:StylerSourceGz, gzip+base64);
 # when running from src\ (dev), read from src\mod\.
+# SHA-256 of the mod source with line endings normalised (the embedded copy and the .cpp file may differ in CRLF/LF)
+function Get-SourceHash([string]$Source) {
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try { -join ($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($Source -replace "`r`n", "`n"))) | ForEach-Object { $_.ToString('x2') }) }
+  finally { $sha.Dispose() }
+}
+
 function Get-StylerSource {
   if ($script:StylerSourceGz) {
     $ms = New-Object IO.MemoryStream (, [Convert]::FromBase64String($script:StylerSourceGz))

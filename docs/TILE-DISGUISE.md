@@ -36,7 +36,8 @@ To avoid a Windows prompt on every Stealth ON/OFF:
    - compiles the built-in mod source **exactly like Windhawk's UI does** (clang args copied from Windhawk 1.7.3
      `extension.js`; no download since 2026-12-04), or uses a prebuilt DLL from
      `%LOCALAPPDATA%\StealthTether\prebuilt\` that Smart App Control already trusts; registers it
-     (Include = ShellExperienceHost.exe|ShellHost.exe); removes the original styler mod if only we used it
+     (Include = ShellExperienceHost.exe|ShellHost.exe|SystemSettings.exe); reuses a build only if it was made from
+     the same source (`SourceHash`, `<dll>.srchash`); removes the original styler mod if only we used it
    - copies the app to `C:\Program Files\StealthTether\` (only admins can change files there)
      plus `disguise-styles.json`
    - creates scheduled tasks `\StealthTether\Disguise On` and `\StealthTether\Disguise Off`
@@ -82,12 +83,15 @@ Security note: the tasks only run the protected copy in Program Files with fixed
 | Control Panel > Network Connections | "Bluetooth Network Connection - Connected to <phone>" | visible |
 | Settings > Network & internet > Advanced network settings | "Bluetooth Network Connection" in the adapter list | visible (no "Connected") |
 | Task Manager > Performance | "Bluetooth PAN" with the IP address | visible |
-| Settings > Bluetooth & devices | Bluetooth switch "On"; Devices: "<phone> - Connected, using Personal Area Network" | visible |
+| Settings > Bluetooth & devices (+ Home page card) | Bluetooth switch "On"; Devices: "<phone> - Connected, using Personal Area Network" | **hidden** since 2026-12-04 (looks like real Bluetooth off) |
 
 Tried: Windows' hidden-adapter flag (NCF_HIDDEN, `tools/test-hide-adapter.ps1`). It only hides the adapter from
 `Get-NetAdapter`; Network Connections still lists it. Not used.
 
-## Settings > Bluetooth & devices (in progress, 2026-12-04)
+## Settings > Bluetooth & devices (built in 2026-12-04, `New-SettingsDisguiseStyles` in src/Disguise.ps1)
+Covers the main page (cards + switch), "View more devices", and the Home page's "Bluetooth devices" card.
+Stealth OFF closes an open Settings app so it shows the real state again.
+
 Reference: what Windows really shows with Bluetooth off (`tools/dump-settings-page.ps1`):
 - switch "Off"; the line under "Bluetooth" (AutomationId `SystemSettings_Device_DiscoverableAs_DiscoverableAsTextBlock`)
   says "Bluetooth is turned off"
@@ -109,7 +113,7 @@ unchanged (just add it to Include). Lessons:
 - `Remove-ItemProperty -Name 'controlStyles[0].target'` silently does nothing ([0] is a wildcard); use .NET
   `RegistryKey.DeleteValue`.
 
-### Device rows (working in a live test, 2026-12-04 19:27; rules in `docs/settings-disguise-rules.json`)
+### Device rows (rules as tested live: `docs/settings-disguise-rules.json`)
 Matches the real Bluetooth-off pages (main page cards + "View more devices"):
 - status lines: `TextBlock[Text=<status>]` under `Button#DevicesHeroControlButton > *` (main page cards) or
   `Microsoft.UI.Xaml.Controls.ItemsRepeater > *` (device lists; WinUI 2 types need the full class name) ->
@@ -125,3 +129,9 @@ Matches the real Bluetooth-off pages (main page cards + "View more devices"):
   focus skips the switch (tested: Space does nothing, Bluetooth stays on).
 - found by probing: rules that write a marker text, read back with UI Automation (`tools/dump-settings-page.ps1`).
   Property matchers only compare LOCAL values (FontSize from a style never matches).
+- Home page card (`SystemSettings.View.EntityItem#EntityListItemControl` rows): the status text is filled in after the
+  row appears, so a text rule misses it; `TextBlock[Grid.Column=1]` (its place in the row) works. That row type was not
+  found on the network, Wi-Fi, mobile devices or printers pages. List containers (ListView/ListViewItem) can't be used
+  as anchors: items are built before they are attached to the list.
+- Class names came from the mod's tree dump (setting `stDumpTree`, tools/test-settings-live.ps1 turns it on); the dump
+  stops at depth 60.

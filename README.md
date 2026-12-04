@@ -25,6 +25,9 @@ Another click puts everything back the way it was.
   - the Bluetooth icon near the clock
   - the Bluetooth Quick Settings tile: it looks switched off, its label says "Bluetooth", and the tile and its
     ">" ignore clicks, so you can't cut your own internet by accident. Works wherever the tile is, on any page.
+  - Settings > Bluetooth & devices (and the Home page's Bluetooth card): looks like real Bluetooth off. The switch
+    shows Off and ignores clicks and the keyboard, and every Bluetooth device says "Bluetooth is turned off", with no
+    green dot. Non-Bluetooth devices are left alone.
 - **Portable**: one PowerShell file, nothing to compile on the target PC; no unsigned .exe, so Smart App Control
   doesn't block it.
 - **Fully reversible**: Uninstall / clean up removes everything it added ([UNDO.md](UNDO.md)).

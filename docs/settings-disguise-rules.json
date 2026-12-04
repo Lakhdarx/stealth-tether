@@ -55,13 +55,13 @@
   ]
  },
  {
-  "T": "Microsoft.UI.Xaml.Controls.ItemsRepeater > * > TextBlock[Text=Connected, using Personal Area Network], Microsoft.UI.Xaml.Controls.ItemsRepeater > * > TextBlock[Text=Connected], Microsoft.UI.Xaml.Controls.ItemsRepeater > * > TextBlock[Text=Connected voice, music], Microsoft.UI.Xaml.Controls.ItemsRepeater > * > TextBlock[Text=Connected music], Microsoft.UI.Xaml.Controls.ItemsRepeater > * > TextBlock[Text=Connected voice], Microsoft.UI.Xaml.Controls.ItemsRepeater > * > TextBlock[Text=Not connected], Microsoft.UI.Xaml.Controls.ItemsRepeater > * > TextBlock[Text=Paired], Button#DevicesHeroControlButton > * > TextBlock[Text=Connected, using Personal Area Network], Button#DevicesHeroControlButton > * > TextBlock[Text=Connected], Button#DevicesHeroControlButton > * > TextBlock[Text=Connected voice, music], Button#DevicesHeroControlButton > * > TextBlock[Text=Connected music], Button#DevicesHeroControlButton > * > TextBlock[Text=Connected voice], Button#DevicesHeroControlButton > * > TextBlock[Text=Not connected], Button#DevicesHeroControlButton > * > TextBlock[Text=Paired]",
+  "T": "Microsoft.UI.Xaml.Controls.ItemsRepeater > * > TextBlock[Text=Connected, using Personal Area Network], Microsoft.UI.Xaml.Controls.ItemsRepeater > * > TextBlock[Text=Connected], Microsoft.UI.Xaml.Controls.ItemsRepeater > * > TextBlock[Text=Connected voice, music], Microsoft.UI.Xaml.Controls.ItemsRepeater > * > TextBlock[Text=Connected music], Microsoft.UI.Xaml.Controls.ItemsRepeater > * > TextBlock[Text=Connected voice], Microsoft.UI.Xaml.Controls.ItemsRepeater > * > TextBlock[Text=Not connected], Microsoft.UI.Xaml.Controls.ItemsRepeater > * > TextBlock[Text=Paired], Button#DevicesHeroControlButton > * > TextBlock[Text=Connected, using Personal Area Network], Button#DevicesHeroControlButton > * > TextBlock[Text=Connected], Button#DevicesHeroControlButton > * > TextBlock[Text=Connected voice, music], Button#DevicesHeroControlButton > * > TextBlock[Text=Connected music], Button#DevicesHeroControlButton > * > TextBlock[Text=Connected voice], Button#DevicesHeroControlButton > * > TextBlock[Text=Not connected], Button#DevicesHeroControlButton > * > TextBlock[Text=Paired], SystemSettings.View.EntityItem#EntityListItemControl > * > TextBlock[Text=Connected, SystemSettings.View.EntityItem#EntityListItemControl > * > TextBlock[Text=Connected], SystemSettings.View.EntityItem#EntityListItemControl > * > TextBlock[Text=Connected voice, SystemSettings.View.EntityItem#EntityListItemControl > * > TextBlock[Text=Connected music], SystemSettings.View.EntityItem#EntityListItemControl > * > TextBlock[Text=Connected voice], SystemSettings.View.EntityItem#EntityListItemControl > * > TextBlock[Text=Not connected], SystemSettings.View.EntityItem#EntityListItemControl > * > TextBlock[Text=Paired]",
   "S": [
    "Text=Bluetooth is turned off"
   ]
  },
  {
-  "T": "Microsoft.UI.Xaml.Controls.ItemsRepeater > * > Button[has:Connect], Button#DevicesHeroControlButton > * > Button[has:Connect]",
+  "T": "Microsoft.UI.Xaml.Controls.ItemsRepeater > * > Button[has:Connect], Button#DevicesHeroControlButton > * > Button[has:Connect], SystemSettings.View.EntityItem#EntityListItemControl > * > Button[has:Connect]",
   "S": [
    "IsEnabled=False"
   ]
@@ -119,6 +119,12 @@
   "T": "ToggleSwitch[AutomationProperties.AutomationId=SystemSettings_Device_BluetoothQuickPairToggle_ToggleSwitch] > * > Grid#SwitchKnob",
   "S": [
    "Margin=-20.8,0,0,0"
+  ]
+ },
+ {
+  "T": "SystemSettings.View.EntityItem#EntityListItemControl > * > TextBlock[Grid.Column=1]",
+  "S": [
+   "Text=Bluetooth is turned off"
   ]
  }
 ]
