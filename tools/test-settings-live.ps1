@@ -21,7 +21,9 @@ try {
   $ini = Get-Content "$env:ProgramFiles\Windhawk\windhawk.ini" -Raw
   $modsDir = [Environment]::ExpandEnvironmentVariables([regex]::Match($ini, 'AppDataPath=(.+)').Groups[1].Value.Trim()) + '\Engine\Mods\64'
   $orig = Get-ItemProperty $mk
-  $origInclude = $orig.Include -replace '\|SystemSettings\.exe', ''
+  # restore to what the app registers (since 2026-12-04 it always includes the Settings app); an earlier version
+  # of this script restored it WITHOUT SystemSettings.exe, which switched the Settings disguise off
+  $origInclude = ($orig.Include -replace '\|SystemSettings\.exe', '') + '|SystemSettings.exe'
 
   # test rules are recognised by a marker style "//st-test" (styles starting with // are ignored by the mod)
   function Remove-TestStyles {
@@ -57,13 +59,16 @@ try {
 
   Remove-Item "$tr\live-apply.flag", "$tr\live-undo.flag" -ErrorAction SilentlyContinue
   $name = Split-Path $Dll -Leaf
-  Copy-Item $Dll "$modsDir\$name" -Force
+  # already there (e.g. loaded from an earlier session): keep it if it's the same file, it may be in use
+  if (-not (Test-Path "$modsDir\$name") -or (Get-FileHash "$modsDir\$name").Hash -ne (Get-FileHash $Dll).Hash) {
+    Copy-Item $Dll "$modsDir\$name" -Force
+  }
   $ver = [regex]::Match($name, '_(\d+\.\d+\.\d+)_').Groups[1].Value
   Write-Out "start: build $($orig.LibraryFileName) ($($orig.Version)) -> $name ($ver); removed $(Remove-TestStyles) old test rules"
   Set-ItemProperty $mk -Name LibraryFileName -Value $name -Type String
   Set-ItemProperty $mk -Name Version -Value $ver -Type String
   Set-ItemProperty $mk -Name LoggingEnabled -Value 1 -Type DWord
-  Set-ItemProperty $mk -Name Include -Value "$origInclude|SystemSettings.exe" -Type String
+  Set-ItemProperty $mk -Name Include -Value $origInclude -Type String
   Set-Dump 1
   Write-Out "applied $(Add-TestStyles) test rules"
   Update-Mod -Reload -RestartSettings

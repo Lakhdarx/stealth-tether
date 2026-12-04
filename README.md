@@ -28,6 +28,8 @@ Another click puts everything back the way it was.
   - Settings > Bluetooth & devices (and the Home page's Bluetooth card): looks like real Bluetooth off. The switch
     shows Off and ignores clicks and the keyboard, and every Bluetooth device says "Bluetooth is turned off", with no
     green dot. Non-Bluetooth devices are left alone.
+  - Settings > Network & internet > Advanced network settings: the "Bluetooth Network Connection" adapter is not
+    listed, as with Bluetooth really off.
 - **Portable**: one PowerShell file, nothing to compile on the target PC; no unsigned .exe, so Smart App Control
   doesn't block it.
 - **Fully reversible**: Uninstall / clean up removes everything it added ([UNDO.md](UNDO.md)).

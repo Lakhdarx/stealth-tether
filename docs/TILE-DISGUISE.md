@@ -81,7 +81,7 @@ Security note: the tasks only run the protected copy in Program Files with fixed
 |---|---|---|
 | Taskbar tooltip, Quick Settings tile, Settings > Network & internet main page | nothing | hidden |
 | Control Panel > Network Connections | "Bluetooth Network Connection - Connected to <phone>" | visible |
-| Settings > Network & internet > Advanced network settings | "Bluetooth Network Connection" in the adapter list | visible (no "Connected") |
+| Settings > Network & internet > Advanced network settings | "Bluetooth Network Connection" in the adapter list | **hidden** since 2026-12-04 (the row is gone, like real Bluetooth off) |
 | Task Manager > Performance | "Bluetooth PAN" with the IP address | visible |
 | Settings > Bluetooth & devices (+ Home page card) | Bluetooth switch "On"; Devices: "<phone> - Connected, using Personal Area Network" | **hidden** since 2026-12-04 (looks like real Bluetooth off) |
 
@@ -135,3 +135,12 @@ Matches the real Bluetooth-off pages (main page cards + "View more devices"):
   as anchors: items are built before they are attached to the list.
 - Class names came from the mod's tree dump (setting `stDumpTree`, tools/test-settings-live.ps1 turns it on); the dump
   stops at depth 60.
+
+## Settings > Network & internet > Advanced network settings (built in 2026-12-04)
+With Bluetooth really off, the "Bluetooth Network Connection" adapter row disappears (only Ethernet and Wi-Fi are
+listed), so the disguise collapses it:
+`SystemSettings.View.SettingsExpander[AutomationProperties.AutomationId=SystemSettings_Network_Adapter_Item_<adapter name>_SettingsExpander]`
+-> Visibility=Collapsed (no gap left; tested live). The adapter name comes from the registry (Control\Network, the
+connection whose PnPInstanceId has `MS_BTHPAN`), so a renamed or translated adapter is covered too (after "Update tile
+disguise"). Matching the description text instead (`SettingsExpander[has:Bluetooth Device (Personal Area Network)]`)
+did not work: the row's content arrives after the mod's re-checks.

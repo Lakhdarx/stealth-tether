@@ -130,6 +130,16 @@ function New-SettingsDisguiseStyles([bool]$Dark = (Test-DarkMode), [string]$OffT
   # Connect buttons greyed out, as with Bluetooth really off
   $btnScopes = $scopes + 'SystemSettings.View.EntityItem#EntityListItemControl > *'
   $list += [pscustomobject]@{ Target = (@(foreach ($s in $btnScopes) { "$s > Button[has:Connect]" }) -join ', '); Styles = @('IsEnabled=False') }
+  # Network & internet > Advanced network settings: real Bluetooth off removes the "Bluetooth Network Connection"
+  # adapter row, so hide it. Found by its AutomationId, which holds the adapter's name (matching the description text
+  # with [has:] didn't work: the row's content arrives too late), so take the PAN adapter's real name(s) on this PC
+  # from the registry (driver id MS_BTHPAN: any language, and still there while Bluetooth is off).
+  $netKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Network\{4D36E972-E325-11CE-BFC1-08002BE10318}'
+  $pan = @('Bluetooth Network Connection') + @(Get-ChildItem $netKey -ErrorAction SilentlyContinue |
+      ForEach-Object { Get-ItemProperty "$($_.PSPath)\Connection" -ErrorAction SilentlyContinue } |
+      Where-Object PnPInstanceId -match 'MS_BTHPAN' | ForEach-Object Name) |
+    Where-Object { $_ -and $_ -notmatch '[\[\],=>]' } | Select-Object -Unique
+  $list += [pscustomobject]@{ Target = (@(foreach ($n in $pan) { "SystemSettings.View.SettingsExpander[AutomationProperties.AutomationId=SystemSettings_Network_Adapter_Item_$($n)_SettingsExpander]" }) -join ', '); Styles = @('Visibility=Collapsed') }
   return $list
 }
 
