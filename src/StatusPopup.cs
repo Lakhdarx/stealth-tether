@@ -79,6 +79,14 @@ namespace StealthTether
             text.Text = message;
             text.ForeColor = error ? Color.FromArgb(255, 150, 140) : Color.FromArgb(220, 220, 220);
             bar.Visible = working;
+            // grow/shrink to fit the text: a long message (e.g. "Can't reach <phone>...") used to be cut after 2 lines
+            int w = text.Width;
+            int h1 = text.GetPreferredSize(new Size(w, 0)).Height;
+            int h2 = TextRenderer.MeasureText(message ?? "", text.Font, new Size(w, 0), TextFormatFlags.WordBreak).Height;
+            int th = Math.Max(20, Math.Max(h1, h2) + 2);
+            text.Height = th;
+            bar.Top = text.Bottom + 6;
+            Height = Math.Max(100, (working ? bar.Bottom : text.Bottom) + 14);
             hideTimer.Stop();
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
             Location = new Point(wa.Right - Width - 12, wa.Bottom - Height - 12);

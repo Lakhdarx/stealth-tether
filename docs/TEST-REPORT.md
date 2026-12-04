@@ -47,8 +47,14 @@ The PC stayed on Wi-Fi the whole time; "internet through the phone" was checked 
 4. Test-only: Claude's shell is a packaged app, so its HKCU writes are virtualized; the BT tray icon value it sees is
    not the real one. Check from a process started through Explorer.
 
+### With the user (21:05-21:13)
+- Quick Settings tile (Stealth ON): looks off, label "Bluetooth", tile and ">" ignore clicks. PASS
+- Tray menu: item states, Open log, Auto-reconnect toggle, Start with Windows toggle, Choose phone (Cancel),
+  Reconnect now: all PASS.
+- Tethering off on the phone: popups "Phone connection dropped...", "Waiting for ... to get ready", then red
+  "Can't reach ..." and a red icon, as designed. Tethering back on + Reconnect now: connected. PASS
+- FIXED (v2026.12.04.2113): the red "Can't reach" message was cut after 2 lines; the popup now grows to fit the text.
+
 ### Not covered yet (needs the user)
-- Tray right-click menu items (Windows only lets Claude left-click the taskbar).
 - Uninstall / clean up end to end (Windows prompts).
-- Phone side: tethering off on the phone, phone out of range.
-- Quick Settings tile visuals.
+- Phone side: phone Bluetooth off / out of range; Stealth ON while tethering is off.
