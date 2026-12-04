@@ -1,0 +1,124 @@
+[
+ {
+  "T": "ToggleSwitch[AutomationProperties.AutomationId=SystemSettings_Device_BluetoothRadioToggle_ToggleSwitch]",
+  "S": [
+   "IsHitTestVisible=False",
+   "IsTabStop=False"
+  ]
+ },
+ {
+  "T": "ToggleSwitch[AutomationProperties.AutomationId=SystemSettings_Device_BluetoothRadioToggle_ToggleSwitch] > Grid",
+  "S": [
+   "IsHitTestVisible=False"
+  ]
+ },
+ {
+  "T": "ToggleSwitch[AutomationProperties.AutomationId=SystemSettings_Device_BluetoothRadioToggle_ToggleSwitch] > * > Grid#SwitchAreaGrid",
+  "S": [
+   "IsHitTestVisible=False"
+  ]
+ },
+ {
+  "T": "ToggleSwitch[AutomationProperties.AutomationId=SystemSettings_Device_BluetoothRadioToggle_ToggleSwitch] > * > ContentPresenter#OnContentPresenter",
+  "S": [
+   "Content=Off"
+  ]
+ },
+ {
+  "T": "ToggleSwitch[AutomationProperties.AutomationId=SystemSettings_Device_BluetoothRadioToggle_ToggleSwitch] > * > Rectangle#SwitchKnobBounds",
+  "S": [
+   "Fill:=<SolidColorBrush Color=\"#19000000\" />",
+   "Stroke:=<SolidColorBrush Color=\"#8BFFFFFF\" />",
+   "StrokeThickness=1"
+  ]
+ },
+ {
+  "T": "ToggleSwitch[AutomationProperties.AutomationId=SystemSettings_Device_BluetoothRadioToggle_ToggleSwitch] > * > Border#SwitchKnobOn",
+  "S": [
+   "Background:=<SolidColorBrush Color=\"#C5FFFFFF\" />",
+   "BorderThickness=0",
+   "Width=12",
+   "Height=12",
+   "CornerRadius=6"
+  ]
+ },
+ {
+  "T": "ToggleSwitch[AutomationProperties.AutomationId=SystemSettings_Device_BluetoothRadioToggle_ToggleSwitch] > * > Grid#SwitchKnob",
+  "S": [
+   "Margin=-20.8,0,0,0"
+  ]
+ },
+ {
+  "T": "TextBlock[AutomationProperties.AutomationId=SystemSettings_Device_DiscoverableAs_DiscoverableAsTextBlock]",
+  "S": [
+   "Text=Bluetooth is turned off"
+  ]
+ },
+ {
+  "T": "Microsoft.UI.Xaml.Controls.ItemsRepeater > * > TextBlock[Text=Connected, using Personal Area Network], Microsoft.UI.Xaml.Controls.ItemsRepeater > * > TextBlock[Text=Connected], Microsoft.UI.Xaml.Controls.ItemsRepeater > * > TextBlock[Text=Connected voice, music], Microsoft.UI.Xaml.Controls.ItemsRepeater > * > TextBlock[Text=Connected music], Microsoft.UI.Xaml.Controls.ItemsRepeater > * > TextBlock[Text=Connected voice], Microsoft.UI.Xaml.Controls.ItemsRepeater > * > TextBlock[Text=Not connected], Microsoft.UI.Xaml.Controls.ItemsRepeater > * > TextBlock[Text=Paired], Button#DevicesHeroControlButton > * > TextBlock[Text=Connected, using Personal Area Network], Button#DevicesHeroControlButton > * > TextBlock[Text=Connected], Button#DevicesHeroControlButton > * > TextBlock[Text=Connected voice, music], Button#DevicesHeroControlButton > * > TextBlock[Text=Connected music], Button#DevicesHeroControlButton > * > TextBlock[Text=Connected voice], Button#DevicesHeroControlButton > * > TextBlock[Text=Not connected], Button#DevicesHeroControlButton > * > TextBlock[Text=Paired]",
+  "S": [
+   "Text=Bluetooth is turned off"
+  ]
+ },
+ {
+  "T": "Microsoft.UI.Xaml.Controls.ItemsRepeater > * > Button[has:Connect], Button#DevicesHeroControlButton > * > Button[has:Connect]",
+  "S": [
+   "IsEnabled=False"
+  ]
+ },
+ {
+  "T": "Grid[has:Connected, using Personal Area Network|Connected|Connected voice, music|Connected music|Connected voice|Bluetooth is turned off] > TextBlock[Text=\uea3b], StackPanel[has:Connected, using Personal Area Network|Connected|Connected voice, music|Connected music|Connected voice|Bluetooth is turned off] > TextBlock[Text=\uea3b], Button#DevicesHeroControlButton > * > TextBlock[Text=\uea3b]",
+  "S": [
+   "Visibility=Collapsed"
+  ]
+ },
+ {
+  "T": "ToggleSwitch[AutomationProperties.AutomationId=SystemSettings_Device_BluetoothQuickPairToggle_ToggleSwitch]",
+  "S": [
+   "IsHitTestVisible=False",
+   "IsTabStop=False"
+  ]
+ },
+ {
+  "T": "ToggleSwitch[AutomationProperties.AutomationId=SystemSettings_Device_BluetoothQuickPairToggle_ToggleSwitch] > Grid",
+  "S": [
+   "IsHitTestVisible=False"
+  ]
+ },
+ {
+  "T": "ToggleSwitch[AutomationProperties.AutomationId=SystemSettings_Device_BluetoothQuickPairToggle_ToggleSwitch] > * > Grid#SwitchAreaGrid",
+  "S": [
+   "IsHitTestVisible=False"
+  ]
+ },
+ {
+  "T": "ToggleSwitch[AutomationProperties.AutomationId=SystemSettings_Device_BluetoothQuickPairToggle_ToggleSwitch] > * > ContentPresenter#OnContentPresenter",
+  "S": [
+   "Content=Off"
+  ]
+ },
+ {
+  "T": "ToggleSwitch[AutomationProperties.AutomationId=SystemSettings_Device_BluetoothQuickPairToggle_ToggleSwitch] > * > Rectangle#SwitchKnobBounds",
+  "S": [
+   "Fill:=<SolidColorBrush Color=\"#19000000\" />",
+   "Stroke:=<SolidColorBrush Color=\"#8BFFFFFF\" />",
+   "StrokeThickness=1"
+  ]
+ },
+ {
+  "T": "ToggleSwitch[AutomationProperties.AutomationId=SystemSettings_Device_BluetoothQuickPairToggle_ToggleSwitch] > * > Border#SwitchKnobOn",
+  "S": [
+   "Background:=<SolidColorBrush Color=\"#C5FFFFFF\" />",
+   "BorderThickness=0",
+   "Width=12",
+   "Height=12",
+   "CornerRadius=6"
+  ]
+ },
+ {
+  "T": "ToggleSwitch[AutomationProperties.AutomationId=SystemSettings_Device_BluetoothQuickPairToggle_ToggleSwitch] > * > Grid#SwitchKnob",
+  "S": [
+   "Margin=-20.8,0,0,0"
+  ]
+ }
+]

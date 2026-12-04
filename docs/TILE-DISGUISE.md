@@ -108,3 +108,20 @@ unchanged (just add it to Include). Lessons:
   TextFillColorSecondary. Light mode needs the light values; other scalings should be re-checked (the 0.8 nudge).
 - `Remove-ItemProperty -Name 'controlStyles[0].target'` silently does nothing ([0] is a wildcard); use .NET
   `RegistryKey.DeleteValue`.
+
+### Device rows (working in a live test, 2026-12-04 19:27; rules in `docs/settings-disguise-rules.json`)
+Matches the real Bluetooth-off pages (main page cards + "View more devices"):
+- status lines: `TextBlock[Text=<status>]` under `Button#DevicesHeroControlButton > *` (main page cards) or
+  `Microsoft.UI.Xaml.Controls.ItemsRepeater > *` (device lists; WinUI 2 types need the full class name) ->
+  "Bluetooth is turned off". Statuses: Connected / Connected, using Personal Area Network / Connected voice, music /
+  Connected music / Connected voice / Not connected / Paired. A device with no status (e.g. a 2.4 GHz keyboard dongle) is
+  never touched, which is right: it stays connected when Bluetooth is really off.
+- green dot = a TextBlock with the glyph U+EA3B; hidden when its parent Grid/StackPanel contains a Bluetooth status
+  (`Grid[has:Connected|...] > TextBlock[Text=\uEA3B]`), so non-Bluetooth devices keep theirs.
+- Connect buttons: `Button[has:Connect]` under the same scopes -> IsEnabled=False (greyed like the real page).
+- Swift Pair switch (`SystemSettings_Device_BluetoothQuickPairToggle_ToggleSwitch`) gets the same Off look.
+- keyboard: Space on the focused Bluetooth switch DID turn Bluetooth off (rules on the ToggleSwitch itself never
+  applied). Mod 1.8.2 re-checks an element when a matched property isn't set yet; now `IsTabStop=False` applies and
+  focus skips the switch (tested: Space does nothing, Bluetooth stays on).
+- found by probing: rules that write a marker text, read back with UI Automation (`tools/dump-settings-page.ps1`).
+  Property matchers only compare LOCAL values (FontSize from a style never matches).

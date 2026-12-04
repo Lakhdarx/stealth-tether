@@ -34,8 +34,10 @@ Patch '// Source code is published under The GNU General Public License v3.0.' @
 // Source code is published under The GNU General Public License v3.0.
 //
 // Stealth Tether copy (2026-12-04): based on "Windows 11 Notification Center Styler" 1.8 by m417z.
-// Only change: target matchers accept [has:A|B] = the element contains an element whose
-// AutomationProperties.Name or AutomationId is A or B (plus a delayed re-check). See tools\make-patched-styler.ps1.
+// Changes: target matchers accept [has:A|B] = the element contains an element whose
+// AutomationProperties.Name, AutomationId or TextBlock text is A or B (plus a delayed re-check, also used when a
+// matched property isn't set yet); works in the Settings app too (SystemSettings.exe); optional tree dump
+// (stDumpTree). See tools\make-patched-styler.ps1.
 '@
 
 # 2) includes
@@ -352,6 +354,24 @@ Patch @'
     if (g_target == Target::ShellExperienceHost && !g_stOtherApp) {
         StopStatsTimer();
     }
+'@
+
+# 9) (1.8.2) an unset property in a matcher (e.g. an AutomationId given a moment later) is re-checked like [has:]
+Patch @'
+        } else if (value == DependencyProperty::UnsetValue()) {
+            return false;
+        }
+
+        auto expectedUnboxed = TryUnboxPropertyValue(propertyValue.second);
+'@ @'
+        } else if (value == DependencyProperty::UnsetValue()) {
+            // Stealth Tether 1.8.2: the property may be set a moment later (e.g. the Settings app gives its
+            // Bluetooth switch an AutomationId after the element appears), so re-check later like [has:].
+            g_stHasPending = true;
+            return false;
+        }
+
+        auto expectedUnboxed = TryUnboxPropertyValue(propertyValue.second);
 '@
 
 New-Item -ItemType Directory -Force (Split-Path $Out) | Out-Null
