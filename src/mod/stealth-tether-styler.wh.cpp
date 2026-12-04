@@ -2,7 +2,7 @@
 // @id              stealth-tether-styler
 // @name            Stealth Tether Styler (Notification Center Styler 1.8 + [has:])
 // @description     Customize the Notification Center and Action Center with themes contributed by others or create your own
-// @version         1.8.1
+// @version         1.8.2
 // @author          m417z
 // @github          https://github.com/m417z
 // @twitter         https://twitter.com/m417z
@@ -4874,6 +4874,9 @@ enum class Target {
 
 Target g_target;
 
+// Stealth Tether 1.8.2: loaded into another XAML app (e.g. SystemSettings.exe), handled like ShellExperienceHost
+bool g_stOtherApp = false;
+
 // https://stackoverflow.com/a/51274008
 template <auto fn>
 struct deleter_from_fn {
@@ -9206,8 +9209,14 @@ bool StHasDescendant(DependencyObject parent,
         if (auto fe = child.try_as<FrameworkElement>()) {
             std::wstring name(Automation::AutomationProperties::GetName(fe));
             std::wstring id(Automation::AutomationProperties::GetAutomationId(fe));
+            // 1.8.2: also the visible text of a TextBlock (e.g. a device name in the Settings app)
+            std::wstring text;
+            if (auto tb = fe.try_as<Controls::TextBlock>()) {
+                text = std::wstring(tb.Text());
+            }
             for (const auto& w : wanted) {
-                if ((!name.empty() && name == w) || (!id.empty() && id == w)) {
+                if ((!name.empty() && name == w) || (!id.empty() && id == w) ||
+                    (!text.empty() && text == w)) {
                     return true;
                 }
             }
@@ -13283,6 +13292,32 @@ std::vector<HWND> GetCoreWnds() {
         },
         (LPARAM)&param);
 
+    // Stealth Tether 1.8.2: in the Settings app the CoreWindow is a CHILD of ApplicationFrameHost's frame window,
+    // so the loop above never finds it (settings changes then never reached an open Settings window).
+    if (hWnds.empty() && g_target == Target::ShellExperienceHost) {
+        EnumWindows(
+            [](HWND hTop, LPARAM lParam) -> BOOL {
+                EnumChildWindows(
+                    hTop,
+                    [](HWND hWnd, LPARAM lParam) -> BOOL {
+                        auto& list = *(std::vector<HWND>*)lParam;
+                        DWORD pid = 0;
+                        WCHAR cls[32];
+                        if (GetWindowThreadProcessId(hWnd, &pid) &&
+                            pid == GetCurrentProcessId() &&
+                            GetClassName(hWnd, cls, ARRAYSIZE(cls)) &&
+                            _wcsicmp(cls, L"Windows.UI.Core.CoreWindow") == 0 &&
+                            std::find(list.begin(), list.end(), hWnd) == list.end()) {
+                            list.push_back(hWnd);
+                        }
+                        return TRUE;
+                    },
+                    lParam);
+                return TRUE;
+            },
+            (LPARAM)&hWnds);
+    }
+
     return hWnds;
 }
 
@@ -13432,6 +13467,8 @@ BOOL Wh_ModInit() {
                 moduleFileName++;
                 if (_wcsicmp(moduleFileName, L"ShellHost.exe") == 0) {
                     g_target = Target::ShellHost;
+                } else if (_wcsicmp(moduleFileName, L"ShellExperienceHost.exe") != 0) {
+                    g_stOtherApp = true;
                 }
             } else {
                 Wh_Log(L"GetModuleFileName returned an unsupported path");
@@ -13472,7 +13509,8 @@ BOOL Wh_ModInit() {
                        (void*)RegQueryValueExW_Hook,
                        (void**)&RegQueryValueExW_Original);
 
-    if (g_target == Target::ShellExperienceHost) {
+    // Stealth Tether 1.8.2: no usage-stats download from other apps the mod is loaded into (e.g. Settings)
+    if (g_target == Target::ShellExperienceHost && !g_stOtherApp) {
         StartStatsTimer();
     }
 
@@ -13499,7 +13537,7 @@ void Wh_ModAfterInit() {
 void Wh_ModUninit() {
     Wh_Log(L">");
 
-    if (g_target == Target::ShellExperienceHost) {
+    if (g_target == Target::ShellExperienceHost && !g_stOtherApp) {
         StopStatsTimer();
     }
 
@@ -13518,8 +13556,59 @@ void Wh_ModUninit() {
     }
 }
 
+void StDumpTree(DependencyObject node, int depth) {
+    if (!node || depth > 60) {
+        return;
+    }
+    std::wstring line(depth * 2, L' ');
+    line += winrt::get_class_name(node);
+    if (auto fe = node.try_as<FrameworkElement>()) {
+        if (!fe.Name().empty()) {
+            line += L" #" + std::wstring(fe.Name());
+        }
+        std::wstring an(Automation::AutomationProperties::GetName(fe));
+        std::wstring ai(Automation::AutomationProperties::GetAutomationId(fe));
+        if (!an.empty()) {
+            line += L" [name=" + an + L"]";
+        }
+        if (!ai.empty()) {
+            line += L" [id=" + ai + L"]";
+        }
+        if (auto tb = fe.try_as<Controls::TextBlock>()) {
+            line += L" [text=" + std::wstring(tb.Text()) + L"]";
+        }
+        if (fe.Visibility() == Visibility::Collapsed) {
+            line += L" (collapsed)";
+        }
+    }
+    Wh_Log(L"TREE %s", line.c_str());
+    int count = Media::VisualTreeHelper::GetChildrenCount(node);
+    for (int i = 0; i < count; i++) {
+        StDumpTree(Media::VisualTreeHelper::GetChild(node, i), depth + 1);
+    }
+}
+
 void Wh_ModSettingsChanged() {
     Wh_Log(L">");
+
+    if (Wh_GetIntSetting(L"stDumpTree")) {
+        for (auto hCoreWnd : GetCoreWnds()) {
+            RunFromWindowThread(
+                hCoreWnd,
+                [](PVOID) {
+                    try {
+                        if (auto content = Window::Current().Content()) {
+                            Wh_Log(L"TREE begin");
+                            StDumpTree(content, 0);
+                            Wh_Log(L"TREE end");
+                        }
+                    } catch (...) {
+                        Wh_Log(L"TREE error %08X", winrt::to_hresult());
+                    }
+                },
+                nullptr);
+        }
+    }
 
     UninitializeSettingsAndTap();
 

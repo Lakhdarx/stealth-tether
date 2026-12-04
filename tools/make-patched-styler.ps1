@@ -29,7 +29,7 @@ function Patch([string]$Anchor, [string]$Replacement) {
 # 1) header
 Patch '// @id              windows-11-notification-center-styler' '// @id              stealth-tether-styler'
 Patch '// @name            Windows 11 Notification Center Styler' '// @name            Stealth Tether Styler (Notification Center Styler 1.8 + [has:])'
-Patch '// @version         1.8' '// @version         1.8.1'
+Patch '// @version         1.8' '// @version         1.8.2'
 Patch '// Source code is published under The GNU General Public License v3.0.' @'
 // Source code is published under The GNU General Public License v3.0.
 //
@@ -99,8 +99,14 @@ bool StHasDescendant(DependencyObject parent,
         if (auto fe = child.try_as<FrameworkElement>()) {
             std::wstring name(Automation::AutomationProperties::GetName(fe));
             std::wstring id(Automation::AutomationProperties::GetAutomationId(fe));
+            // 1.8.2: also the visible text of a TextBlock (e.g. a device name in the Settings app)
+            std::wstring text;
+            if (auto tb = fe.try_as<Controls::TextBlock>()) {
+                text = std::wstring(tb.Text());
+            }
             for (const auto& w : wanted) {
-                if ((!name.empty() && name == w) || (!id.empty() && id == w)) {
+                if ((!name.empty() && name == w) || (!id.empty() && id == w) ||
+                    (!text.empty() && text == w)) {
                     return true;
                 }
             }
@@ -206,6 +212,146 @@ void ApplyCustomizations(ElementId elementId,
                          FrameworkElement element,
                          PCWSTR fallbackClassName) {
     // Merge resource dictionary on first element add.
+'@
+
+# 7) (1.8.2) diagnostics: with the int setting "stDumpTree" = 1 (and LoggingEnabled), every settings change logs the
+#    window's whole XAML tree (class, x:Name, automation name/id, TextBlock text) through Wh_Log, to find targets in
+#    apps that UI Automation only partly shows (tools\dbwin-listen.ps1 reads it). Off by default; read-only.
+Patch "void Wh_ModSettingsChanged() {`n    Wh_Log(L`">`");" @'
+void StDumpTree(DependencyObject node, int depth) {
+    if (!node || depth > 60) {
+        return;
+    }
+    std::wstring line(depth * 2, L' ');
+    line += winrt::get_class_name(node);
+    if (auto fe = node.try_as<FrameworkElement>()) {
+        if (!fe.Name().empty()) {
+            line += L" #" + std::wstring(fe.Name());
+        }
+        std::wstring an(Automation::AutomationProperties::GetName(fe));
+        std::wstring ai(Automation::AutomationProperties::GetAutomationId(fe));
+        if (!an.empty()) {
+            line += L" [name=" + an + L"]";
+        }
+        if (!ai.empty()) {
+            line += L" [id=" + ai + L"]";
+        }
+        if (auto tb = fe.try_as<Controls::TextBlock>()) {
+            line += L" [text=" + std::wstring(tb.Text()) + L"]";
+        }
+        if (fe.Visibility() == Visibility::Collapsed) {
+            line += L" (collapsed)";
+        }
+    }
+    Wh_Log(L"TREE %s", line.c_str());
+    int count = Media::VisualTreeHelper::GetChildrenCount(node);
+    for (int i = 0; i < count; i++) {
+        StDumpTree(Media::VisualTreeHelper::GetChild(node, i), depth + 1);
+    }
+}
+
+void Wh_ModSettingsChanged() {
+    Wh_Log(L">");
+
+    if (Wh_GetIntSetting(L"stDumpTree")) {
+        for (auto hCoreWnd : GetCoreWnds()) {
+            RunFromWindowThread(
+                hCoreWnd,
+                [](PVOID) {
+                    try {
+                        if (auto content = Window::Current().Content()) {
+                            Wh_Log(L"TREE begin");
+                            StDumpTree(content, 0);
+                            Wh_Log(L"TREE end");
+                        }
+                    } catch (...) {
+                        Wh_Log(L"TREE error %08X", winrt::to_hresult());
+                    }
+                },
+                nullptr);
+        }
+    }
+'@
+
+# 8) (1.8.2) other XAML apps (Settings): find the CoreWindow also as a child window; no stats download there
+Patch @'
+        (LPARAM)&param);
+
+    return hWnds;
+}
+
+PTP_TIMER g_statsTimer;
+'@ @'
+        (LPARAM)&param);
+
+    // Stealth Tether 1.8.2: in the Settings app the CoreWindow is a CHILD of ApplicationFrameHost's frame window,
+    // so the loop above never finds it (settings changes then never reached an open Settings window).
+    if (hWnds.empty() && g_target == Target::ShellExperienceHost) {
+        EnumWindows(
+            [](HWND hTop, LPARAM lParam) -> BOOL {
+                EnumChildWindows(
+                    hTop,
+                    [](HWND hWnd, LPARAM lParam) -> BOOL {
+                        auto& list = *(std::vector<HWND>*)lParam;
+                        DWORD pid = 0;
+                        WCHAR cls[32];
+                        if (GetWindowThreadProcessId(hWnd, &pid) &&
+                            pid == GetCurrentProcessId() &&
+                            GetClassName(hWnd, cls, ARRAYSIZE(cls)) &&
+                            _wcsicmp(cls, L"Windows.UI.Core.CoreWindow") == 0 &&
+                            std::find(list.begin(), list.end(), hWnd) == list.end()) {
+                            list.push_back(hWnd);
+                        }
+                        return TRUE;
+                    },
+                    lParam);
+                return TRUE;
+            },
+            (LPARAM)&hWnds);
+    }
+
+    return hWnds;
+}
+
+PTP_TIMER g_statsTimer;
+'@
+Patch @'
+    if (g_target == Target::ShellExperienceHost) {
+        StartStatsTimer();
+    }
+'@ @'
+    // Stealth Tether 1.8.2: no usage-stats download from other apps the mod is loaded into (e.g. Settings)
+    if (g_target == Target::ShellExperienceHost && !g_stOtherApp) {
+        StartStatsTimer();
+    }
+'@
+Patch @'
+                if (_wcsicmp(moduleFileName, L"ShellHost.exe") == 0) {
+                    g_target = Target::ShellHost;
+                }
+'@ @'
+                if (_wcsicmp(moduleFileName, L"ShellHost.exe") == 0) {
+                    g_target = Target::ShellHost;
+                } else if (_wcsicmp(moduleFileName, L"ShellExperienceHost.exe") != 0) {
+                    g_stOtherApp = true;
+                }
+'@
+Patch @'
+Target g_target;
+'@ @'
+Target g_target;
+
+// Stealth Tether 1.8.2: loaded into another XAML app (e.g. SystemSettings.exe), handled like ShellExperienceHost
+bool g_stOtherApp = false;
+'@
+Patch @'
+    if (g_target == Target::ShellExperienceHost) {
+        StopStatsTimer();
+    }
+'@ @'
+    if (g_target == Target::ShellExperienceHost && !g_stOtherApp) {
+        StopStatsTimer();
+    }
 '@
 
 New-Item -ItemType Directory -Force (Split-Path $Out) | Out-Null

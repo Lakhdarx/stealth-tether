@@ -4,6 +4,8 @@
   - Devices and Printers menu texts: "Connect using > Access point", "Disconnect from device network" (Core.ps1)
   - PAN adapter description "*Personal Area Network*" (Core.ps1, Disguise.ps1)
   - Disguise: tile names `AutomationProperties.Name=Bluetooth` and the label text "Bluetooth" (disguise-styles.json)
+- [ ] **Light mode** (all work so far was tuned in dark mode). Rework and test everything in light mode: the Quick
+  Settings tile (the user says it differs in light mode) and the Settings page disguise (switch colors etc.).
 - [x] ~~Bluetooth tile position on other PCs~~: solved 2026-12-04, the tile is found by name, no position rules.
 - [x] ~~Stealth ON reports "failed" too early~~: fixed 2026-12-04 11:12 (v2026.12.04.1112), it keeps trying for 45 s
   and says "Waiting for <phone> to get ready..." meanwhile. Not yet seen in a real Stealth ON.
