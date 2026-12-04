@@ -99,9 +99,12 @@ unchanged (just add it to Include). Lessons:
 - a rule on the ToggleSwitch itself (`ToggleSwitch[AutomationProperties.AutomationId=...]`) never applies: the id is
   set after the mod checks the element. Rules on its template parts (`... > * > Part`) work. So clicks are blocked
   with `IsHitTestVisible=False` on `ToggleSwitch[...] > Grid` and `Grid#SwitchAreaGrid` (tested: Bluetooth stays on).
-- the knobs are `Border#SwitchKnobOn/Off` (not Ellipses). Their Background is animated by the visual states, so the
-  knob color comes from `BorderBrush` + `BorderThickness=6` (not animated).
-- "Off" look: `OnContentPresenter` Content=Off, `Grid#SwitchKnob` Margin=-20,0,0,0, `Rectangle#SwitchKnobBounds`
-  Fill #09FFFFFF / Stroke #9AFFFFFF (dark mode).
+- the knobs are `Border#SwitchKnobOn/Off` (not Ellipses). Painting the knob with BorderBrush + a thick border
+  (round 3) looked too bright and uneven; `Background` alone works (round 4).
+- "Off" look, **pixel-identical** to a real Off switch at 125 % scaling, dark mode (round 6, 0 of 1352 pixels differ):
+  `OnContentPresenter` Content=Off; `Grid#SwitchKnob` Margin=-20.8,0,0,0; `Rectangle#SwitchKnobBounds`
+  Fill #19000000, Stroke #8BFFFFFF, StrokeThickness=1; `Border#SwitchKnobOn` Background #C5FFFFFF, BorderThickness=0,
+  Width/Height=12, CornerRadius=6. Those are Windows' ControlAltFillColorSecondary / ControlStrongStrokeColorDefault /
+  TextFillColorSecondary. Light mode needs the light values; other scalings should be re-checked (the 0.8 nudge).
 - `Remove-ItemProperty -Name 'controlStyles[0].target'` silently does nothing ([0] is a wildcard); use .NET
   `RegistryKey.DeleteValue`.

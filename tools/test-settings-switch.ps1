@@ -46,10 +46,14 @@ $test = @(
   @{ T = "$sw > Grid"; S = @('IsHitTestVisible=False') }
   @{ T = "$sw > * > Grid#SwitchAreaGrid"; S = @('IsHitTestVisible=False') }
   @{ T = "$sw > * > ContentPresenter#OnContentPresenter"; S = @('Content=Off') }
-  @{ T = "$sw > * > Rectangle#SwitchKnobBounds"; S = @("Fill:=$(& $b '#09FFFFFF')", "Stroke:=$(& $b '#9AFFFFFF')", 'StrokeThickness=1') }
-  # round 2: Ellipse#SwitchKnobOn matched nothing; in this WinUI version the knobs are Borders
-  @{ T = "$sw > * > Border#SwitchKnobOn"; S = @("Background:=$(& $b '#CCFFFFFF')", "BorderBrush:=$(& $b '#CCFFFFFF')", 'BorderThickness=6') }
-  @{ T = "$sw > * > Grid#SwitchKnob"; S = @('Margin=-20,0,0,0') }
+  # round 4: colors measured against a real Off switch (pixels, dark mode): track inside 0x25, outline 0x9D, knob
+  # 0xCD on a 0x2A card = Windows' ControlAltFillColorSecondary / ControlStrongStrokeColorDefault / TextFillColorSecondary
+  @{ T = "$sw > * > Rectangle#SwitchKnobBounds"; S = @("Fill:=$(& $b '#19000000')", "Stroke:=$(& $b '#8BFFFFFF')", 'StrokeThickness=1') }
+  # round 2: Ellipse#SwitchKnobOn matched nothing; in this WinUI version the knobs are Borders.
+  # round 3 (Background + BorderBrush, BorderThickness=6): knob too bright (painted twice), too big, uneven edge.
+  # round 4: Background only (colors now pixel-identical), but 10.5 was too small. Round 5: 12, the real off knob
+  @{ T = "$sw > * > Border#SwitchKnobOn"; S = @("Background:=$(& $b '#C5FFFFFF')", 'BorderThickness=0', 'Width=12', 'Height=12', 'CornerRadius=6') }
+  @{ T = "$sw > * > Grid#SwitchKnob"; S = @('Margin=-20.8,0,0,0') }
   @{ T = 'TextBlock[AutomationProperties.AutomationId=SystemSettings_Device_DiscoverableAs_DiscoverableAsTextBlock]'; S = @('Text=Bluetooth is turned off') }
 )
 $added = @()
