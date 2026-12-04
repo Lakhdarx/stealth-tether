@@ -9,7 +9,7 @@ New-Item -ItemType Directory -Force dist | Out-Null
 # Fingerprint of the code the protected disguise copy (C:\Program Files\StealthTether) actually runs. The tray
 # offers "Update tile disguise" only when this changes, not after every app update.
 $sha = [Security.Cryptography.SHA256]::Create()
-$parts = @(Get-ChildItem src -Filter *.cs | Sort-Object Name | ForEach-Object FullName) +
+$parts = @(Get-ChildItem src -Filter *.cs | Where-Object Name -ne 'StatusPopup.cs' | Sort-Object Name | ForEach-Object FullName) +   # the popup is UI only, never used by the admin copy
          @('src\Core.ps1', 'src\Disguise.ps1', 'src\mod\stealth-tether-styler.wh.cpp' | ForEach-Object { Join-Path $PSScriptRoot $_ })
 $all = ($parts | ForEach-Object { [IO.File]::ReadAllText($_) -replace "`r`n", "`n" }) -join "`n"
 $DisguiseVersion = (($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($all)) | Select-Object -First 6 | ForEach-Object { $_.ToString('x2') }) -join '')
