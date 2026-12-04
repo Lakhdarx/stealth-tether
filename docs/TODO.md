@@ -7,6 +7,10 @@
   - Disguise: tile names `AutomationProperties.Name=Bluetooth` and the label text "Bluetooth" (disguise-styles.json)
 - [ ] **Light mode** (all work so far was tuned in dark mode). Rework and test everything in light mode: the Quick
   Settings tile (the user says it differs in light mode) and the Settings page disguise (switch colors: light values are Windows' standard ones, untested).
+- [ ] **Task Manager** (postponed 2026-12-04): Performance tab shows "Bluetooth PAN" with the IP address during
+  Stealth. Not disguised yet.
+- [ ] **Control Panel > Network Connections** (postponed 2026-12-04): still lists "Bluetooth Network Connection -
+  Connected to <phone>". Low priority (rarely opened).
 - [x] ~~Bluetooth tile position on other PCs~~: solved 2026-12-04, the tile is found by name, no position rules.
 - [x] ~~Stealth ON reports "failed" too early~~: fixed 2026-12-04 11:12 (v2026.12.04.1112), it keeps trying for 45 s
   and says "Waiting for <phone> to get ready..." meanwhile. Not yet seen in a real Stealth ON.
