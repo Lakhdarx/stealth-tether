@@ -1,0 +1,39 @@
+# Development notes
+
+## Build
+`.\build.ps1` concatenates `src\*.cs` (each wrapped in `Add-Type`), the gzip+base64 mod source, `src\Core.ps1`,
+`src\Disguise.ps1` and `src\App.ps1` into `dist\StealthTether.ps1`, then parses it to catch syntax errors.
+
+It also stamps `$DisguiseVersion`, a fingerprint of the code the protected disguise copy runs (C#, Core, Disguise,
+mod). The tray offers "Update tile disguise" only when that changes, not after every app update.
+
+## Install locally
+`dist\StealthTether.ps1 install`, or `tools\deploy-local.ps1` (also copies prebuilt mod DLLs from `dev\mod\` so
+setup doesn't need to compile). If you develop from a **packaged (MSIX) app** (for example the Claude desktop app),
+start these through Explorer: Windows redirects AppData writes from packaged apps to the package's private storage,
+so an install made from there is invisible to your own shortcuts.
+
+## The Windhawk mod
+- `tools\make-patched-styler.ps1` regenerates `src\mod\stealth-tether-styler.wh.cpp` from the original
+  Notification Center Styler 1.8 source (it refuses other versions; every patch anchor must match exactly once).
+- `tools\compile-mod.ps1 -Source ... -OutDll ...` compiles it with Windhawk's own clang and flags (no admin).
+- `tools\sac-check.ps1 -Dll ...` tells whether Smart App Control allows a DLL (error 4551 = blocked). A new build
+  is often blocked until SAC's reputation check returns, minutes later.
+- `tools\dbwin-listen.ps1` captures the mod's log (`Wh_Log`) from ShellHost.exe (needs LoggingEnabled=1).
+
+## Test scripts (change the connection, run them when you can lose internet for a minute)
+| Script | What |
+|---|---|
+| `tools\probe.ps1` | loads the C# parts and lists radios, devices, NAP phones, a device's menu |
+| `tools\test-reconnect.ps1 -Phone <name>` | disconnect + reconnect from code, self-healing |
+| `tools\test-cycle.ps1 -Phone <name>` | full Stealth ON/OFF cycle, then restores the start state |
+| `tools\test-hide-pan.ps1 on/off` (admin) | hide/unhide the Bluetooth network from the network list |
+| `tools\test-hide-cycle.ps1` | Stealth OFF/ON with the installed app, recording the network list each step |
+| `tools\inspect-quicksettings.ps1`, `tools\wait-dump-quicksettings.ps1` | dump Quick Settings via UI Automation |
+
+Results go to `test-results\` (git-ignored: they contain your phone name and network details).
+
+## Rules of thumb
+- Everything the app changes must be undone by Stealth OFF or Uninstall, and listed in [UNDO.md](../UNDO.md).
+- Tell the user what is happening (status popup) during every step that takes more than a moment.
+- Never match Quick Settings tiles by position: other PCs have other tiles.

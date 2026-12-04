@@ -1,0 +1,438 @@
+# Disguise.ps1: makes the Bluetooth tile in Quick Settings look OFF while it's ON.
+# Uses Windhawk + the "Windows 11 Notification Center Styler" mod (restyles the tile's Checked look).
+#
+# Admin is needed to install/change Windhawk mods (HKLM). So:
+#   - Setup (once, elevated): installs Windhawk if missing, compiles + registers the mod,
+#     copies this app to %ProgramFiles%\StealthTether (admin-only folder) and creates two scheduled tasks
+#     "\StealthTether\Disguise On" / "Disguise Off" that run that protected copy elevated.
+#   - Day to day (no prompt): Stealth ON/OFF just starts those tasks.
+
+# Our own copy of the "Windows 11 Notification Center Styler" 1.8 with [has:] added (src\mod\, GPL-3.0), under
+# its own id so Windhawk never replaces it. The original mod (OldModId) was used before 2026-12-04; setup removes it.
+$script:ModId        = 'stealth-tether-styler'
+$script:OldModId     = 'windows-11-notification-center-styler'
+$script:WhDir        = "$env:ProgramFiles\Windhawk"
+$script:WhModsKey    = "HKLM:\SOFTWARE\Windhawk\Engine\Mods\$script:ModId"
+$script:PfDir        = "$env:ProgramFiles\StealthTether"
+$script:PfScript     = "$script:PfDir\StealthTether.ps1"
+$script:StylesFile   = "$script:PfDir\disguise-styles.json"
+$script:TaskFolder   = '\StealthTether\'
+$script:TaskOn       = 'Disguise On'
+$script:TaskOff      = 'Disguise Off'
+
+function Test-IsAdmin {
+  ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+# ---------- the styles ----------
+# Make the Checked (on) states look like the normal (off) state.
+# Applied to the tile named "Bluetooth" and to the phone's name (the tile may show the connected device).
+# The mod only accepts real XAML elements after ":=" (a bare {ThemeResource ...} is ignored; found 2026-12-03),
+# so the colors are literal WinUI "off control" colors, chosen for dark or light mode when applied.
+function Test-DarkMode {
+  try { (Get-ItemPropertyValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'SystemUsesLightTheme') -eq 0 } catch { $true }
+}
+
+function New-DisguiseStyles([string[]]$Names, [string]$LabelText = 'Bluetooth', [bool]$Dark = (Test-DarkMode),
+                            [string]$ArrowName = 'Manage Bluetooth devices') {
+  # WinUI ControlFillColor Default/Secondary/Tertiary/Disabled, TextFillColor Primary/Secondary, ControlStrokeColorDefault
+  $c = if ($Dark) {
+    @{ Bg='#0FFFFFFF'; BgHover='#15FFFFFF'; BgPress='#08FFFFFF'; BgDis='#0BFFFFFF'; Fg='#FFFFFFFF'; FgPress='#C5FFFFFF'; Stroke='#12FFFFFF' }
+  } else {
+    @{ Bg='#B3FFFFFF'; BgHover='#80F9F9F9'; BgPress='#4DF9F9F9'; BgDis='#4DF9F9F9'; Fg='#E4000000'; FgPress='#9E000000'; Stroke='#0F000000' }
+  }
+  $b = { param($col) "<SolidColorBrush Color=`"$col`" />" }
+  $stateStyles = @(
+    "Background@Checked:=$(& $b $c.Bg)",
+    "Background@CheckedPointerOver:=$(& $b $c.BgHover)",
+    "Background@CheckedPressed:=$(& $b $c.BgPress)",
+    "Background@CheckedDisabled:=$(& $b $c.BgDis)",
+    "Foreground@Checked:=$(& $b $c.Fg)",
+    "Foreground@CheckedPointerOver:=$(& $b $c.Fg)",
+    "Foreground@CheckedPressed:=$(& $b $c.FgPress)",
+    "Foreground@CheckedDisabled:=$(& $b $c.FgPress)",
+    "BorderBrush@Checked:=$(& $b $c.Stroke)",
+    "BorderBrush@CheckedPointerOver:=$(& $b $c.Stroke)",
+    "BorderBrush@CheckedPressed:=$(& $b $c.Stroke)"
+  )
+  $list = @()
+  foreach ($n in ($Names | Where-Object { $_ } | Select-Object -Unique)) {
+    # main tile button: Checked looks like normal
+    $list += [pscustomobject]@{ Target = "ControlCenter.PaginatedToggleButton#ToggleButton[AutomationProperties.Name=$n] > ContentPresenter#ContentPresenter@CommonStates"; Styles = $stateStyles }
+    # main tile button: ignore clicks, so an accidental click can't cut the internet
+    $list += [pscustomobject]@{ Target = "ControlCenter.PaginatedToggleButton#ToggleButton[AutomationProperties.Name=$n]"; Styles = @('IsHitTestVisible=False', 'IsTabStop=False') }
+  }
+  $arrow = 'ControlCenter.PaginatedToggleButton#SplitL2Button'
+  # The ">" part of the Bluetooth tile, BY NAME (found 2026-12-04 with a styler probe):
+  # works in any position, on any page. ">" ignores clicks too: it opens the device list ("<phone> Connected").
+  if ($ArrowName) {
+    $list += [pscustomobject]@{ Target = "$arrow[AutomationProperties.Name=$ArrowName] > ContentPresenter#ContentPresenter@CommonStates"; Styles = $stateStyles }
+    $list += [pscustomobject]@{ Target = "$arrow[AutomationProperties.Name=$ArrowName]"; Styles = @('IsHitTestVisible=False', 'IsTabStop=False') }
+  }
+  # The tile SLOT that contains the Bluetooth button (our patched styler's [has:], see tools\make-patched-styler.ps1):
+  # covers the label (and the ">" again, in case its name differs, e.g. another Windows language).
+  # The label shows the phone name / "Connected (2)" when on, "Bluetooth" when off. Icon glyphs are
+  # FontIcon > Grid > TextBlock, so none of the label paths can hit them.
+  $has = (@($ArrowName, 'Microsoft.QuickAction.Bluetooth') + @($Names) | Where-Object { $_ } | Select-Object -Unique) -join '|'
+  # No position-based rule (GridViewItem[N]) any more: removed 2026-12-04, because on a PC with other tiles it would
+  # disguise the WRONG tile. The [has:] slot alone was verified on page 1 and page 2.
+  $label = "Text=$LabelText"
+  foreach ($slot in @("GridViewItem[has:$has]")) {
+    $list += [pscustomobject]@{ Target = "$slot > * > $arrow > ContentPresenter#ContentPresenter@CommonStates"; Styles = $stateStyles }
+    $list += [pscustomobject]@{ Target = "$slot > * > $arrow"; Styles = @('IsHitTestVisible=False', 'IsTabStop=False') }
+    $list += [pscustomobject]@{ Target = "$slot > * > TextBlock#TitleText"; Styles = @($label) }
+    $list += [pscustomobject]@{ Target = "$slot > * > TextBlock#StatusText"; Styles = @($label) }
+    $list += [pscustomobject]@{ Target = "$slot > * > StackPanel > TextBlock"; Styles = @($label) }
+    $list += [pscustomobject]@{ Target = "$slot > * > StackPanel > ContentPresenter > TextBlock"; Styles = @($label) }
+  }
+  return $list
+}
+
+# ---------- elevated: hide the Bluetooth network from Windows' network list ----------
+# *NdisDeviceType = 1 marks the PAN adapter as an "endpoint device" (the trick VM software uses), so the taskbar
+# network icon/tooltip and Settings stop listing "Network 2". Traffic still flows. Takes effect after an adapter
+# restart, which drops the phone link for a moment (Stealth ON reconnects right after). Tested 2026-12-03 17:54.
+# Side effect: apps that ask Windows "am I online?" may say offline (Brave works fine).
+function Get-PanClassKey {
+  $a = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object InterfaceDescription -match 'Personal Area Network' | Select-Object -First 1
+  if (-not $a) { return $null }
+  $cls = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}'
+  $key = Get-ChildItem $cls -ErrorAction SilentlyContinue | Where-Object { (Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue).NetCfgInstanceId -eq $a.InterfaceGuid } | Select-Object -First 1
+  if ($key) { [pscustomobject]@{ Adapter = $a; Key = $key.PSPath } }
+}
+
+function Set-PanHidden([bool]$Hide) {
+  $p = Get-PanClassKey
+  if (-not $p) { Write-Log 'Hide network: Bluetooth PAN adapter not found'; return }
+  $cur = (Get-ItemProperty $p.Key -ErrorAction SilentlyContinue).'*NdisDeviceType'
+  $isHidden = ("$cur" -eq '1')
+  if ($isHidden -eq $Hide) { return }   # nothing to change, don't drop the link
+  if ($Hide) { Set-ItemProperty $p.Key -Name '*NdisDeviceType' -Value 1 -Type DWord }
+  else { Remove-ItemProperty $p.Key -Name '*NdisDeviceType' -ErrorAction SilentlyContinue }
+  Restart-NetAdapter -Name $p.Adapter.Name -Confirm:$false
+  Write-Log "Bluetooth network $(if ($Hide) {'hidden from'} else {'shown again in'}) the network list (adapter restarted)"
+}
+
+# ---------- elevated: write the mod settings (runs from the scheduled task) ----------
+function Set-DisguiseSettings([bool]$On, [switch]$SkipPan) {
+  if (-not $SkipPan) { try { Set-PanHidden $On } catch { Write-Log "Hide network failed: $_" } }
+  if (-not (Test-Path $script:WhModsKey)) { throw 'Styler mod not registered in Windhawk' }
+  $sk = "$script:WhModsKey\Settings"
+  if (Test-Path $sk) { Remove-Item $sk -Recurse -Force }
+  New-Item $sk -Force | Out-Null
+  New-ItemProperty $sk -Name 'theme' -Value '' -PropertyType String | Out-Null
+  if ($On) {
+    # the file holds the tile names; the styles are built now so they match the current dark/light mode
+    $cfg = Get-Content $script:StylesFile -Raw | ConvertFrom-Json
+    $lbl = if ($cfg.LabelText) { [string]$cfg.LabelText } else { 'Bluetooth' }   # change for non-English Windows
+    $arrowName = if ($cfg.ArrowName) { [string]$cfg.ArrowName } else { 'Manage Bluetooth devices' }   # Windows' name for the ">"
+    $styles = New-DisguiseStyles @($cfg.Names) $lbl -ArrowName $arrowName
+    $i = 0
+    foreach ($cs in $styles) {
+      New-ItemProperty $sk -Name "controlStyles[$i].target" -Value $cs.Target -PropertyType String | Out-Null
+      $j = 0
+      foreach ($st in $cs.Styles) { New-ItemProperty $sk -Name "controlStyles[$i].styles[$j]" -Value $st -PropertyType String | Out-Null; $j++ }
+      $i++
+    }
+  }
+  # tells Windhawk/the mod that settings changed (same as the Windhawk UI does)
+  Set-ItemProperty $script:WhModsKey -Name 'SettingsChangeTime' -Value ([int]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -band 0x7FFFFFFF)) -Type DWord
+  # OFF = unload the mod completely. Only clearing the settings left the Bluetooth tile half-styled and unclickable
+  # after quick OFF/ON/OFF switching (2026-12-03 18:09); unloading runs the mod's own full restore.
+  # ON = load it (again) so it starts fresh with the new settings.
+  $want = if ($On) { 0 } else { 1 }
+  if ([int](Get-ItemProperty $script:WhModsKey).Disabled -ne $want) {
+    Set-ItemProperty $script:WhModsKey -Name Disabled -Value $want -Type DWord
+  }
+  # OFF: unloading alone still left the tile half-disguised (no background, unclickable) when OFF came seconds
+  # after the mod (re)loaded (2026-12-04 02:37:51 ON -> 02:37:59 OFF). Restarting ShellHost.exe (Quick Settings)
+  # rebuilds every tile from scratch, so the tile is always clean. Windows starts it again by itself (sihost.exe;
+  # tested 2026-12-04 02:39). Only side effect: an open Quick Settings panel closes.
+  if (-not $On) {
+    Start-Sleep -Seconds 2   # let Windhawk unload the mod first, so the new ShellHost starts without it
+    Get-Process ShellHost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Write-Log 'Quick Settings restarted (clean tiles)'
+  }
+}
+
+# ---------- not elevated: called by Stealth ON/OFF ----------
+function Test-DisguiseInstalled {
+  try { [bool](Get-ScheduledTask -TaskPath $script:TaskFolder -TaskName $script:TaskOn -ErrorAction Stop) } catch { $false }
+}
+
+function Set-TileDisguise([bool]$On) {
+  if (-not (Test-DisguiseInstalled)) { Write-Log 'Tile disguise skipped: not set up (menu: Set up tile disguise...).'; return $false }
+  $name = if ($On) { $script:TaskOn } else { $script:TaskOff }
+  Start-ScheduledTask -TaskPath $script:TaskFolder -TaskName $name
+  # wait for it to finish (registry values + possibly an adapter restart)
+  for ($i = 0; $i -lt 120; $i++) {
+    Wait-Ui 250
+    $st = (Get-ScheduledTask -TaskPath $script:TaskFolder -TaskName $name).State
+    if ("$st" -ne 'Running') { break }
+  }
+  $res = (Get-ScheduledTaskInfo -TaskPath $script:TaskFolder -TaskName $name).LastTaskResult
+  Write-Log "Tile disguise $(if ($On) {'ON'} else {'OFF'}) (task result $res)"
+  return ($res -eq 0)
+}
+
+# ---------- elevated setup (once per PC) ----------
+function Install-Windhawk {
+  if (Test-Path "$script:WhDir\windhawk.exe") { Write-Log 'Windhawk already installed'; return }
+  Write-Log 'Downloading Windhawk...'
+  $rel = Invoke-RestMethod 'https://api.github.com/repos/ramensoftware/windhawk/releases/latest' -Headers @{ 'User-Agent' = 'StealthTether' }
+  $asset = $rel.assets | Where-Object { $_.name -eq 'windhawk_setup.exe' } | Select-Object -First 1
+  $dir = Join-Path $env:TEMP ('wh-setup-' + [guid]::NewGuid())
+  New-Item -ItemType Directory $dir | Out-Null
+  $exe = Join-Path $dir 'windhawk_setup.exe'
+  Invoke-WebRequest $asset.browser_download_url -OutFile $exe -UseBasicParsing
+  $sig = Get-AuthenticodeSignature $exe
+  if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Maltsev') { throw "Windhawk installer signature not valid: $($sig.Status) $($sig.SignerCertificate.Subject)" }
+  Write-Log "Installing Windhawk $($rel.tag_name) (silent)..."
+  Start-Process $exe -ArgumentList '/S' -Wait
+  for ($i = 0; $i -lt 600 -and -not (Test-Path "$script:WhDir\windhawk.exe"); $i++) { Start-Sleep 2 }
+  # the silent installer can return before it's done
+  while (Get-Process windhawk_setup -ErrorAction SilentlyContinue) { Start-Sleep 2 }
+  if (-not (Test-Path "$script:WhDir\windhawk.exe")) { throw 'Windhawk install failed' }
+}
+
+# Smart App Control (SAC) judges every compiled mod DLL separately: one build can be allowed and the next blocked
+# (found 2026-12-03: build _552963 loads, _655891 is blocked in ShellHost with error 4551).
+# This maps the DLL the way the loader does (Code Integrity is checked, DllMain is NOT run) and says if SAC allows it.
+function Test-SacAllowsDll([string]$Path) {
+  if (-not ('StealthTether.SacTest' -as [type])) {
+    Add-Type @'
+using System; using System.Runtime.InteropServices;
+namespace StealthTether { public static class SacTest {
+  [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern IntPtr LoadLibraryEx(string p, IntPtr h, uint f);
+  [DllImport("kernel32.dll")] static extern bool FreeLibrary(IntPtr h);
+  public static int Check(string path) { IntPtr h = LoadLibraryEx(path, IntPtr.Zero, 0x1); if (h == IntPtr.Zero) return Marshal.GetLastWin32Error(); FreeLibrary(h); return 0; } } }
+'@
+  }
+  return ([StealthTether.SacTest]::Check($Path) -eq 0)
+}
+
+# SAC seems to block a never-seen file until its online reputation check comes back (a build blocked at 15:34 loaded
+# fine at 15:37). So retest the same file for a while before giving up on it.
+function Wait-SacAllowsDll([string]$Path, [int]$Seconds = 120) {
+  $end = (Get-Date).AddSeconds($Seconds)
+  do {
+    if (Test-SacAllowsDll $Path) { return $true }
+    Start-Sleep 10
+  } while ((Get-Date) -lt $end)
+  return $false
+}
+
+function Install-StylerMod {
+  $ini = Get-Content "$script:WhDir\windhawk.ini" -Raw
+  $engineRel = [regex]::Match($ini, 'EnginePath=(.+)').Groups[1].Value.Trim()
+  $appData = [Environment]::ExpandEnvironmentVariables([regex]::Match($ini, 'AppDataPath=(.+)').Groups[1].Value.Trim())
+  $compiler = "$script:WhDir\Compiler"
+  $modsDir = "$appData\Engine\Mods\64"
+  New-Item -ItemType Directory -Force $modsDir, "$appData\ModsSource" | Out-Null
+
+  # The mod source is built into this app (our patched copy; no download, so setup also works offline).
+  # 0) then: the registered build of this version still works (file there + Smart App Control allows it): keep it.
+  $src = Get-StylerSource
+  $ver = [regex]::Match($src, '//\s*@version\s+(\S+)').Groups[1].Value
+  $opts = [regex]::Match($src, '//\s*@compilerOptions\s+(.+)').Groups[1].Value.Trim() -split '\s+' | Where-Object { $_ }
+  [IO.File]::WriteAllText("$appData\ModsSource\$script:ModId.wh.cpp", $src)   # where Windhawk keeps mod sources
+
+  $reg = Get-ItemProperty $script:WhModsKey -ErrorAction SilentlyContinue
+  $old = $reg.LibraryFileName
+  $dllName = $null
+  if ($old -and $reg.Version -eq $ver -and (Test-Path "$modsDir\$old") -and (Test-SacAllowsDll "$modsDir\$old")) {
+    $dllName = $old
+    Write-Log "Keeping mod build $old (Smart App Control allows it)"
+  }
+
+  # 1) reuse a DLL of this version that Smart App Control already allows (the registered one first)
+  $existing = if ($dllName) { @() } else { @(Get-ChildItem $modsDir -Filter "$($script:ModId)_$($ver)_*.dll" -ErrorAction SilentlyContinue |
+    Sort-Object @{ e = { $_.Name -ne $old } }, LastWriteTime) }
+  foreach ($e in $existing) {
+    if (Test-SacAllowsDll $e.FullName) { $dllName = $e.Name; Write-Log "Reusing mod build $dllName (Smart App Control allows it)"; break }
+    Write-Log "Mod build $($e.Name) is blocked by Smart App Control"
+  }
+
+  # 1b) a build made earlier (tools\compile-mod.ps1) that Smart App Control already trusts: saves the minutes a brand
+  #     new build waits for its reputation check. Same file = same hash = same verdict.
+  if (-not $dllName) {
+    foreach ($p in @(Get-ChildItem "$env:LOCALAPPDATA\StealthTether\prebuilt" -Filter "$($script:ModId)_$ver*.dll" -ErrorAction SilentlyContinue)) {
+      if (-not (Test-SacAllowsDll $p.FullName)) { Write-Log "Prebuilt $($p.Name) is blocked by Smart App Control"; continue }
+      $name = '{0}_{1}_{2}.dll' -f $script:ModId, $ver, (Get-Random -Minimum 100000 -Maximum 999999)
+      Copy-Item $p.FullName "$modsDir\$name"
+      if (Test-SacAllowsDll "$modsDir\$name") { $dllName = $name; Write-Log "Using prebuilt mod build $($p.Name)"; break }
+      Remove-Item "$modsDir\$name" -ErrorAction SilentlyContinue
+    }
+  }
+
+  # 2) otherwise compile exactly like the Windhawk UI (1.7.3) does; retry if SAC blocks the new build
+  for ($attempt = 1; -not $dllName -and $attempt -le 4; $attempt++) {
+    $name = '{0}_{1}_{2}.dll' -f $script:ModId, $ver, (Get-Random -Minimum 100000 -Maximum 999999)
+    $dll = Join-Path $modsDir $name
+    $a = @('-std=c++23', '-O2', '-shared', '-DUNICODE', '-D_UNICODE',
+      '-DWINVER=0x0A00', '-D_WIN32_WINNT=0x0A00', '-D_WIN32_IE=0x0A00', '-DNTDDI_VERSION=0x0A000008',
+      '-D__USE_MINGW_ANSI_STDIO=0', '-DWH_MOD', "-DWH_MOD_ID=L`"$script:ModId`"", "-DWH_MOD_VERSION=L`"$ver`"",
+      "$script:WhDir\$engineRel\64\windhawk.lib", '-x', 'c++', '-', '-include', 'windhawk_api.h',
+      '-target', 'x86_64-w64-mingw32', '-Wl,--export-all-symbols', '-o', $dll) + $opts
+    Write-Log "Compiling $script:ModId $ver (attempt $attempt)..."
+    $psi = New-Object Diagnostics.ProcessStartInfo "$compiler\bin\clang++.exe"
+    $psi.Arguments = ($a | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' '
+    $psi.WorkingDirectory = $compiler
+    $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.RedirectStandardError = $true; $psi.RedirectStandardOutput = $true
+    $p = [Diagnostics.Process]::Start($psi)
+    $p.StandardInput.Write($src); $p.StandardInput.Close()
+    $err = $p.StandardError.ReadToEndAsync(); [void]$p.StandardOutput.ReadToEndAsync()
+    $p.WaitForExit()
+    if ($p.ExitCode -ne 0) { throw "Mod compile failed: $($err.Result)" }
+    if (Wait-SacAllowsDll $dll) { $dllName = $name }
+    else { Write-Log "New build $name is blocked by Smart App Control, retrying"; Remove-Item $dll -ErrorAction SilentlyContinue }
+  }
+  if (-not $dllName) { throw 'Smart App Control blocks every build of the styler mod, so the tile disguise cannot work on this PC (Smart App Control was left ON).' }
+
+  # runtime libs next to the mod DLL (same as the UI's copyCompilerLibs)
+  foreach ($pair in @(@('libc++.dll', 'libc++.whl'), @('libunwind.dll', 'libunwind.whl'), @('windhawk-mod-shim.dll', 'windhawk-mod-shim.dll'))) {
+    $from = "$compiler\x86_64-w64-mingw32\bin\$($pair[0])"; $to = "$modsDir\$($pair[1])"
+    if (-not (Test-Path $to) -or (Get-Item $to).LastWriteTime -ne (Get-Item $from).LastWriteTime) { Copy-Item $from $to -Force }
+  }
+
+  # register, then remove our other builds (blocked or older; a file still in use is left alone)
+  New-Item $script:WhModsKey -Force | Out-Null
+  $vals = [ordered]@{
+    LibraryFileName = $dllName; Disabled = 0; LoggingEnabled = 0; DebugLoggingEnabled = 0
+    Include = 'ShellExperienceHost.exe|ShellHost.exe'; Exclude = ''; IncludeCustom = ''; ExcludeCustom = ''
+    IncludeExcludeCustomOnly = 0; PatternsMatchCriticalSystemProcesses = 0; Architecture = 'x86-64'; Version = $ver
+  }
+  foreach ($k in $vals.Keys) {
+    $v = $vals[$k]
+    if ($v -is [int]) { Set-ItemProperty $script:WhModsKey -Name $k -Value $v -Type DWord } else { Set-ItemProperty $script:WhModsKey -Name $k -Value $v -Type String }
+  }
+  # always make Windhawk reload the mod: if ShellHost tried an earlier load while SAC still blocked the file,
+  # it doesn't retry on its own
+  & {
+    Set-ItemProperty $script:WhModsKey -Name Disabled -Value 1 -Type DWord; Start-Sleep 4
+    Set-ItemProperty $script:WhModsKey -Name Disabled -Value 0 -Type DWord
+  }
+  Get-ChildItem $modsDir -Filter "$($script:ModId)_*.dll" | Where-Object Name -ne $dllName | ForEach-Object { Remove-Item $_.FullName -ErrorAction SilentlyContinue }
+  Write-Log "Styler mod registered: $dllName"
+  Remove-OldStylerMod
+}
+
+# The original styler mod that Stealth Tether used before 2026-12-04 (replaced by our own copy). Only removed when
+# its settings are empty or ours (every target is about the Bluetooth tile), so a user's own styling is never lost.
+function Remove-OldStylerMod {
+  $k = "HKLM:\SOFTWARE\Windhawk\Engine\Mods\$script:OldModId"
+  if (-not (Test-Path $k)) { return }
+  $targets = @((Get-ItemProperty "$k\Settings" -ErrorAction SilentlyContinue).PSObject.Properties |
+    Where-Object { $_.Name -like 'controlStyles*target' } | ForEach-Object { [string]$_.Value })
+  $phones = @()
+  try { $phones = @((Get-Content $script:StylesFile -Raw | ConvertFrom-Json).Names | Where-Object { $_ }) } catch { }
+  $foreign = @($targets | Where-Object { $t = $_
+    -not ($t -match 'Bluetooth|GridViewItem\[\d+\]|SplitL2Button' -or ($phones | Where-Object { $t.Contains($_) })) })
+  if ($foreign.Count -gt 0) { Write-Log "Old styler mod has other styles; left installed ($($foreign.Count) targets)"; return }
+  $lib = (Get-ItemProperty $k).LibraryFileName
+  Set-ItemProperty $k -Name Disabled -Value 1 -Type DWord; Start-Sleep 3
+  Remove-Item $k -Recurse -Force -ErrorAction SilentlyContinue
+  Get-ChildItem "$env:ProgramData\Windhawk\Engine\Mods\64" -Filter "$($script:OldModId)_*.dll" -ErrorAction SilentlyContinue | ForEach-Object { Remove-Item $_.FullName -ErrorAction SilentlyContinue }
+  Remove-Item "$env:ProgramData\Windhawk\ModsSource\$script:OldModId.wh.cpp" -ErrorAction SilentlyContinue
+  Write-Log "Old styler mod removed ($lib)"
+}
+
+# The patched styler source: built into dist\StealthTether.ps1 by build.ps1 ($script:StylerSourceGz, gzip+base64);
+# when running from src\ (dev), read from src\mod\.
+function Get-StylerSource {
+  if ($script:StylerSourceGz) {
+    $ms = New-Object IO.MemoryStream (, [Convert]::FromBase64String($script:StylerSourceGz))
+    $gz = New-Object IO.Compression.GZipStream $ms, ([IO.Compression.CompressionMode]::Decompress)
+    $sr = New-Object IO.StreamReader $gz, ([Text.Encoding]::UTF8)
+    try { return $sr.ReadToEnd() } finally { $sr.Dispose() }
+  }
+  $f = Join-Path $PSScriptRoot 'mod\stealth-tether-styler.wh.cpp'
+  if (Test-Path $f) { return [IO.File]::ReadAllText($f) }
+  throw 'Styler mod source missing from this build.'
+}
+
+function Register-DisguiseTasks {
+  $user = [Security.Principal.WindowsIdentity]::GetCurrent()
+  $sid = $user.User.Value
+  $svc = New-Object -ComObject Schedule.Service
+  $svc.Connect()
+  $root = $svc.GetFolder('\')
+  try { $folder = $svc.GetFolder($script:TaskFolder.TrimEnd('\')) } catch { $folder = $root.CreateFolder($script:TaskFolder.Trim('\')) }
+  $ps = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
+  foreach ($t in @(@($script:TaskOn, 'disguise-apply-on'), @($script:TaskOff, 'disguise-apply-off'))) {
+    $def = $svc.NewTask(0)
+    $def.RegistrationInfo.Description = 'Stealth Tether: switches the Bluetooth tile disguise (Windhawk styler settings).'
+    $def.Principal.UserId = $sid
+    $def.Principal.LogonType = 3        # interactive token
+    $def.Principal.RunLevel = 1         # highest
+    $def.Settings.Enabled = $true
+    $def.Settings.AllowDemandStart = $true
+    $def.Settings.DisallowStartIfOnBatteries = $false
+    $def.Settings.StopIfGoingOnBatteries = $false
+    $def.Settings.ExecutionTimeLimit = 'PT2M'
+    $act = $def.Actions.Create(0)
+    $act.Path = "$env:WINDIR\System32\conhost.exe"
+    $act.Arguments = "--headless `"$ps`" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script:PfScript`" $($t[1])"
+    # admins + SYSTEM full control; this user may read and run (not change) the task
+    $sddl = "D:(A;;FA;;;BA)(A;;FA;;;SY)(A;;GRGX;;;$sid)"
+    [void]$folder.RegisterTaskDefinition($t[0], $def, 6, $null, $null, 3, $sddl)
+  }
+  Write-Log "Scheduled tasks created in $script:TaskFolder"
+}
+
+# Entry for the elevated setup. $SourceScript = the StealthTether.ps1 to protect-copy.
+function Install-Disguise([string]$SourceScript, [string[]]$PhoneNames) {
+  if (-not (Test-IsAdmin)) { throw 'Setup needs admin.' }
+  Install-Windhawk
+  Install-StylerMod
+  New-Item -ItemType Directory -Force $script:PfDir | Out-Null
+  Copy-Item $SourceScript $script:PfScript -Force
+  @{ Names = @(@('Bluetooth') + $PhoneNames | Where-Object { $_ } | Select-Object -Unique); LabelText = 'Bluetooth' } | ConvertTo-Json -Depth 5 | Set-Content $script:StylesFile -Encoding UTF8
+  Register-DisguiseTasks
+  Set-DisguiseSettings $false -SkipPan   # leave the network hiding as it is (no needless link drop)
+  Write-Log 'Tile disguise set up.'
+}
+
+function Uninstall-Disguise {
+  if (-not (Test-IsAdmin)) { throw 'Removing the disguise needs admin.' }
+  try { Set-PanHidden $false } catch { Write-Log "Unhide network failed: $_" }
+  try {
+    $svc = New-Object -ComObject Schedule.Service; $svc.Connect()
+    $f = $svc.GetFolder($script:TaskFolder.TrimEnd('\'))
+    foreach ($n in @($script:TaskOn, $script:TaskOff)) { try { $f.DeleteTask($n, 0) } catch { } }
+    $svc.GetFolder('\').DeleteFolder($script:TaskFolder.Trim('\'), 0)
+  } catch { }
+  $lib = (Get-ItemProperty $script:WhModsKey -ErrorAction SilentlyContinue).LibraryFileName
+  Remove-Item $script:WhModsKey -Recurse -Force -ErrorAction SilentlyContinue
+  if ($lib) { Remove-Item "$env:ProgramData\Windhawk\Engine\Mods\64\$lib" -ErrorAction SilentlyContinue }
+  Remove-Item "$env:ProgramData\Windhawk\ModsSource\$script:ModId.wh.cpp" -ErrorAction SilentlyContinue
+  Get-ChildItem "$env:ProgramData\Windhawk\Engine\Mods\64" -Filter "$($script:ModId)_*.dll" -ErrorAction SilentlyContinue | ForEach-Object { Remove-Item $_.FullName -ErrorAction SilentlyContinue }
+  try { Remove-OldStylerMod } catch { Write-Log "Old styler mod removal failed: $_" }
+  Remove-Item $script:PfDir -Recurse -Force -ErrorAction SilentlyContinue
+  Write-Log 'Tile disguise removed.'
+}
+
+# Other Windhawk mods the user may have (anything but ours). Readable without admin.
+function Get-OtherWindhawkMods {
+  @(Get-ChildItem 'HKLM:\SOFTWARE\Windhawk\Engine\Mods' -ErrorAction SilentlyContinue | ForEach-Object PSChildName | Where-Object { $_ -ne $script:ModId -and $_ -ne $script:OldModId })
+}
+
+# Admin. Runs Windhawk's own uninstaller silently and waits for it. If Windhawk had no other mods, its leftover
+# data (mod sources/builds, settings) is deleted too; otherwise that data is kept.
+function Uninstall-Windhawk {
+  if (-not (Test-IsAdmin)) { throw 'Removing Windhawk needs admin.' }
+  $un = "$script:WhDir\uninstall.exe"
+  if (-not (Test-Path $un)) { Write-Log 'Windhawk is not installed.'; return }
+  $others = Get-OtherWindhawkMods
+  Write-Log 'Uninstalling Windhawk...'
+  Start-Process $un -ArgumentList '/S' -Wait
+  # the NSIS uninstaller copies itself to a temp file and returns early: wait until Windhawk is really gone
+  for ($i = 0; $i -lt 90 -and (Test-Path "$script:WhDir\windhawk.exe"); $i++) { Start-Sleep 2 }
+  if (Test-Path "$script:WhDir\windhawk.exe") { throw 'Windhawk uninstall did not finish within 3 minutes.' }
+  if ($others.Count -eq 0) {
+    Remove-Item "$env:ProgramData\Windhawk" -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item 'HKLM:\SOFTWARE\Windhawk' -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item $script:WhDir -Recurse -Force -ErrorAction SilentlyContinue
+  }
+  Write-Log 'Windhawk uninstalled.'
+}

@@ -1,0 +1,506 @@
+# App.ps1: config, Stealth ON/OFF logic, install/uninstall and the tray icon.
+# Needs: C# types (Load-Core / embedded) + Core.ps1 loaded first.
+# $Action and $Version come from the entry script.
+
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+
+$script:AppName    = 'StealthTether'
+$script:DataDir    = Join-Path $env:APPDATA 'StealthTether'
+$script:ConfigPath = Join-Path $script:DataDir 'config.json'
+$script:LogPath    = Join-Path $script:DataDir 'log.txt'
+$script:InstallDir = Join-Path $env:LOCALAPPDATA 'StealthTether'
+$script:InstalledScript = Join-Path $script:InstallDir 'StealthTether.ps1'
+New-Item -ItemType Directory -Force $script:DataDir | Out-Null
+
+# ---------------- logging ----------------
+function Write-Log([string]$Msg) {
+  try {
+    if ((Test-Path $script:LogPath) -and (Get-Item $script:LogPath).Length -gt 1MB) {
+      Move-Item $script:LogPath "$script:LogPath.old" -Force
+    }
+    Add-Content -Path $script:LogPath -Value ('{0:yyyy-MM-dd HH:mm:ss}  {1}' -f (Get-Date), $Msg) -Encoding UTF8
+  } catch { }
+}
+
+# ---------------- config ----------------
+function Get-Config {
+  $cfg = [ordered]@{
+    PhoneName     = $null
+    PhoneAddress  = $null
+    StealthOn     = $false
+    AutoReconnect = $true
+    Saved         = $null    # state before Stealth ON, restored by Stealth OFF
+  }
+  if (Test-Path $script:ConfigPath) {
+    try {
+      $j = Get-Content $script:ConfigPath -Raw | ConvertFrom-Json
+      foreach ($p in $j.PSObject.Properties) { $cfg[$p.Name] = $p.Value }
+    } catch { Write-Log "Config unreadable, using defaults: $_" }
+  }
+  [pscustomobject]$cfg
+}
+
+function Save-Config($cfg) {
+  $cfg | ConvertTo-Json -Depth 5 | Set-Content -Path $script:ConfigPath -Encoding UTF8
+}
+
+# ---------------- phone selection ----------------
+# Returns @{Name; Address} of the configured phone, asking the user if needed.
+function Resolve-Phone([switch]$ForcePick, [switch]$NoUi) {
+  $cfg = Get-Config
+  $phones = @(Get-NapPhones)
+  if (-not $ForcePick -and $cfg.PhoneAddress) {
+    $p = $phones | Where-Object { $_.Address -eq $cfg.PhoneAddress } | Select-Object -First 1
+    if ($p) {
+      if ($p.Name -ne $cfg.PhoneName) { $cfg.PhoneName = $p.Name; Save-Config $cfg }   # phone was renamed
+      return $p
+    }
+    Write-Log "Saved phone $($cfg.PhoneAddress) is no longer paired."
+  }
+  if ($phones.Count -eq 0) {
+    if (-not $NoUi) {
+      [System.Windows.Forms.MessageBox]::Show(
+        "No paired phone that can share internet was found.`n`n1. Turn on Bluetooth tethering on your phone`n2. Pair the phone with this PC (the Bluetooth settings will open now)`n3. Then choose 'Choose phone...' in the Stealth Tether menu.",
+        'Stealth Tether', 'OK', 'Information') | Out-Null
+      Start-Process 'ms-settings:bluetooth'
+    }
+    return $null
+  }
+  if ($phones.Count -eq 1 -and -not $ForcePick) { $pick = $phones[0] }
+  elseif ($NoUi) { return $null }
+  else { $pick = Show-PhonePicker $phones }
+  if ($pick) {
+    $cfg.PhoneName = $pick.Name; $cfg.PhoneAddress = $pick.Address; Save-Config $cfg
+    Write-Log "Phone set to $($pick.Name) [$($pick.Address)]"
+  }
+  return $pick
+}
+
+function Show-PhonePicker($phones) {
+  $f = New-Object System.Windows.Forms.Form
+  $f.Text = 'Stealth Tether: choose your phone'; $f.Width = 380; $f.Height = 260
+  $f.StartPosition = 'CenterScreen'; $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false; $f.TopMost = $true
+  $lbl = New-Object System.Windows.Forms.Label
+  $lbl.Text = 'Paired devices that can share internet:'; $lbl.Left = 12; $lbl.Top = 10; $lbl.Width = 340
+  $lb = New-Object System.Windows.Forms.ListBox
+  $lb.Left = 12; $lb.Top = 34; $lb.Width = 340; $lb.Height = 130
+  foreach ($p in $phones) { [void]$lb.Items.Add("$($p.Name)   [$($p.Address)]") }
+  $lb.SelectedIndex = 0
+  $ok = New-Object System.Windows.Forms.Button
+  $ok.Text = 'Use this phone'; $ok.Left = 152; $ok.Top = 176; $ok.Width = 110; $ok.DialogResult = 'OK'
+  $cancel = New-Object System.Windows.Forms.Button
+  $cancel.Text = 'Cancel'; $cancel.Left = 270; $cancel.Top = 176; $cancel.Width = 82; $cancel.DialogResult = 'Cancel'
+  $f.Controls.AddRange(@($lbl, $lb, $ok, $cancel)); $f.AcceptButton = $ok; $f.CancelButton = $cancel
+  if ($f.ShowDialog() -eq 'OK' -and $lb.SelectedIndex -ge 0) { return $phones[$lb.SelectedIndex] }
+  return $null
+}
+
+# ---------------- Bluetooth icon near the clock ----------------
+# HKCU\Control Panel\Bluetooth "Notification Area Icon" (1 = show, 0 = hide).
+function Get-BtTrayIcon {
+  $v = (Get-ItemProperty 'HKCU:\Control Panel\Bluetooth' -Name 'Notification Area Icon' -ErrorAction SilentlyContinue).'Notification Area Icon'
+  if ($null -eq $v) { return $true } else { return [bool]$v }
+}
+function Set-BtTrayIcon([bool]$Show) {
+  if (-not (Test-Path 'HKCU:\Control Panel\Bluetooth')) { New-Item 'HKCU:\Control Panel\Bluetooth' -Force | Out-Null }
+  Set-ItemProperty 'HKCU:\Control Panel\Bluetooth' -Name 'Notification Area Icon' -Value ([int]$Show) -Type DWord
+}
+
+# ---------------- tile disguise ----------------
+# Implemented in Disguise.ps1 (Set-TileDisguise, Install-Disguise, ...). See docs/TILE-DISGUISE.md.
+
+# Runs the one-time disguise setup elevated (one Windows "allow changes" prompt).
+function Start-DisguiseSetup([switch]$Remove, [switch]$AlsoWindhawk) {
+  $src = if (Test-Path $script:InstalledScript) { $script:InstalledScript } else { $script:EntryScript }
+  $act = if ($Remove -and $AlsoWindhawk) { 'remove-disguise-all' } elseif ($Remove) { 'remove-disguise' } else { 'setup-disguise' }
+  $since = Get-Date
+  try { $p = Start-Process powershell.exe -Verb RunAs -PassThru -Wait -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$src`" $act" }
+  catch { throw 'the Windows prompt was declined (No) or closed. Nothing was changed.' }
+  if ($p.ExitCode -eq 0) { return $true }
+  # the elevated run logs its error; show that instead of "see log"
+  $why = Get-Content $script:LogPath -Tail 30 -ErrorAction SilentlyContinue |
+    Where-Object { $_ -match 'Disguise setup failed: (.+)$' -and [datetime]($_.Substring(0, 19)) -ge $since.AddSeconds(-1) } |
+    Select-Object -Last 1
+  if ($why -match 'Disguise setup failed: (.+)$') { throw $Matches[1] }
+  throw 'it failed for an unknown reason (Open log for details).'
+}
+
+# ---------------- Stealth ON / OFF ----------------
+# Status popup (tray only; from the command line $script:Popup is $null and this does nothing).
+#   Show-Step 'text'          = working on it (moving bar, stays up)
+#   Show-Step 'text' -Done    = finished (hides after 5 s)    -Fail = problem (red text, hides after 10 s)
+$script:Popup = $null
+function Show-Step([string]$Text, [switch]$Done, [switch]$Fail) {
+  if (-not $script:Popup) { return }
+  $ms = if ($Fail) { 10000 } elseif ($Done) { 5000 } else { 0 }
+  $script:Popup.ShowStatus($Text, -not ($Done -or $Fail), $ms, [bool]$Fail)
+  if ($script:UiPump) { & $script:UiPump }
+}
+
+function Enable-Stealth([switch]$NoUi) {
+  $phone = Resolve-Phone -NoUi:$NoUi
+  if (-not $phone) { throw 'No phone selected.' }
+  $cfg = Get-Config
+  if (-not $cfg.StealthOn -or -not $cfg.Saved) {
+    $cfg.Saved = [pscustomobject]@{
+      Airplane   = [bool](Get-AirplaneMode)
+      WiFi       = Get-RadioState WiFi
+      Bluetooth  = Get-RadioState Bluetooth
+      PanWasUp   = [bool](Get-PanStatus).Up
+      BtTrayIcon = Get-BtTrayIcon
+    }
+    Write-Log ("Saved state: " + ($cfg.Saved | ConvertTo-Json -Compress))
+  }
+  $cfg.StealthOn = $true
+  Save-Config $cfg   # saved before changing anything, so Stealth OFF can always restore
+
+  Write-Log "Stealth ON with $($phone.Name)"
+  Show-Step 'Turning Stealth ON... please wait, this takes up to a minute.'
+  if (-not (Get-AirplaneMode)) { Show-Step 'Switching on airplane mode...'; Set-AirplaneMode $true; Write-Log 'Airplane mode ON'; Wait-Ui 2000 }
+  if ((Get-RadioState Bluetooth) -ne 'On') { Show-Step 'Switching on Bluetooth...'; Set-RadioState Bluetooth $true; Write-Log 'Bluetooth ON'; Wait-Ui 3000 }
+  if (Get-BtTrayIcon) { Set-BtTrayIcon $false; Write-Log 'Bluetooth tray icon hidden' }
+  Show-Step 'Disguising Quick Settings and hiding the Bluetooth network... internet pauses for a moment.'
+  [void](Set-TileDisguise $true)
+
+  Show-Step "Connecting to $($phone.Name)..."
+  $r = $null; $err = $null
+  # Right after Bluetooth turns on, the phone isn't ready for ~20 s: its menu offers only "Direct connection", no
+  # "Access point" (log 2026-12-04 02:59 and 11:08: 3 tries x 3 s gave up, auto-reconnect connected 15 s later).
+  # So keep trying for up to 45 s before calling it a failure.
+  $deadline = (Get-Date).AddSeconds(45); $i = 0
+  while (-not $r) {
+    $i++
+    try { $r = Connect-PhonePan $phone.Name }
+    catch {
+      $err = $_.Exception.Message; Write-Log "Connect attempt $i failed: $err"
+      $left = [int]($deadline - (Get-Date)).TotalSeconds
+      if ($left -le 0) { break }
+      Show-Step "Waiting for $($phone.Name) to get ready... (try $($i + 1), up to $left s more)"
+      Wait-Ui 3000
+    }
+  }
+  if (-not $r) { throw "Could not connect to $($phone.Name). Is Bluetooth tethering on in the phone? ($err)" }
+  Write-Log "Connect: $r"
+  # right after (re)connecting, the phone hands out the address/route; that took 10-30 s (2026-12-03 18:03, 18:08)
+  Show-Step 'Connected. Waiting for the internet to come through... (up to 45 s)'
+  $t0 = Get-Date
+  $net = $false
+  for ($i = 0; $i -lt 15 -and -not $net; $i++) { if ($i) { Wait-Ui 3000 }; $net = Test-Internet }
+  Write-Log "Internet: $net (after $([int]((Get-Date) - $t0).TotalSeconds) s)"
+  return $net
+}
+
+function Disable-Stealth {
+  $cfg = Get-Config
+  $s = $cfg.Saved
+  Write-Log 'Stealth OFF'
+  Show-Step 'Turning Stealth OFF... please wait, this takes up to a minute.'
+  Show-Step 'Removing the disguise and showing the Bluetooth network again... internet pauses for a moment.'
+  [void](Set-TileDisguise $false)
+  if ($s) {
+    if (-not $s.PanWasUp -and $cfg.PhoneName) {
+      Show-Step 'Disconnecting from the phone...'
+      try { Write-Log ("Disconnect: " + (Disconnect-PhonePan $cfg.PhoneName)) } catch { Write-Log "Disconnect failed: $_" }
+    } elseif ($s.PanWasUp -and $cfg.PhoneName -and -not (Get-PanStatus).Up) {
+      # un-hiding the network restarts the adapter, which drops the phone link: put it back
+      Show-Step "Reconnecting to $($cfg.PhoneName)..."
+      try { Write-Log ("Reconnect: " + (Connect-PhonePan $cfg.PhoneName)) } catch { Write-Log "Reconnect failed: $_" }
+    }
+    Show-Step 'Restoring your settings...'
+    if ([bool]$s.BtTrayIcon -ne (Get-BtTrayIcon)) { Set-BtTrayIcon ([bool]$s.BtTrayIcon) }
+    if (-not $s.Airplane -and (Get-AirplaneMode)) { Set-AirplaneMode $false; Write-Log 'Airplane mode OFF'; Wait-Ui 2000 }
+    foreach ($k in @('WiFi', 'Bluetooth')) {
+      $want = "$($s.$k)"
+      if ($want -in @('On', 'Off') -and (Get-RadioState $k) -ne $want) {
+        try { Set-RadioState $k ($want -eq 'On'); Write-Log "$k restored to $want" } catch { Write-Log "Restoring $k failed: $_" }
+      }
+    }
+  } else {
+    Write-Log 'No saved state; only switched the disguise off.'
+  }
+  $cfg.StealthOn = $false; $cfg.Saved = $null
+  Save-Config $cfg
+}
+
+function Get-StatusText {
+  $cfg = Get-Config
+  $pan = Get-PanStatus
+  "Stealth: $(if ($cfg.StealthOn) {'ON'} else {'OFF'}) | Phone: $($cfg.PhoneName) | Airplane: $(if (Get-AirplaneMode) {'ON'} else {'OFF'}) | Wi-Fi: $(Get-RadioState WiFi) | Bluetooth: $(Get-RadioState Bluetooth) | Phone link: $(if ($pan.Up) {'UP'} else {'down'})"
+}
+
+# ---------------- install / startup / uninstall ----------------
+function Get-LaunchArgs([string]$ScriptPath) {
+  $ps = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
+  @{ Target = "$env:WINDIR\System32\conhost.exe"
+     Args   = "--headless `"$ps`" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$ScriptPath`"" }
+}
+
+function New-Shortcut([string]$Path, [string]$ScriptPath) {
+  $l = Get-LaunchArgs $ScriptPath
+  $ws = New-Object -ComObject WScript.Shell
+  $sc = $ws.CreateShortcut($Path)
+  $sc.TargetPath = $l.Target; $sc.Arguments = $l.Args
+  $sc.WorkingDirectory = Split-Path $ScriptPath
+  $sc.IconLocation = "$env:WINDIR\System32\shell32.dll,16"   # generic network-ish icon
+  $sc.Description = 'Stealth Tether'
+  $sc.Save()
+}
+
+$script:StartMenuLnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Stealth Tether.lnk'
+$script:DesktopLnk   = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Stealth Tether.lnk'
+$script:StartupLnk   = Join-Path ([Environment]::GetFolderPath('Startup')) 'Stealth Tether.lnk'
+
+function Install-App([string]$SourceScript) {
+  New-Item -ItemType Directory -Force $script:InstallDir | Out-Null
+  if ((Resolve-Path $SourceScript).Path -ne $script:InstalledScript) {
+    Copy-Item $SourceScript $script:InstalledScript -Force
+  }
+  New-Shortcut $script:StartMenuLnk $script:InstalledScript
+  New-Shortcut $script:DesktopLnk $script:InstalledScript
+  Write-Log "Installed to $script:InstallDir (Start menu + Desktop shortcuts)"
+}
+
+function Get-StartWithWindows { Test-Path $script:StartupLnk }
+function Set-StartWithWindows([bool]$On) {
+  if ($On) { New-Shortcut $script:StartupLnk $script:InstalledScript; Write-Log 'Start with Windows: on' }
+  else { Remove-Item $script:StartupLnk -ErrorAction SilentlyContinue; Write-Log 'Start with Windows: off' }
+}
+
+function Uninstall-App([switch]$AlsoWindhawk) {
+  if ((Get-Config).StealthOn) {
+    Show-Step 'Turning Stealth OFF and restoring your settings...'
+    try { Disable-Stealth } catch { Write-Log "Disable during uninstall failed: $_" }
+  }
+  $whInstalled = Test-Path "$script:WhDir\windhawk.exe"
+  if ((Test-DisguiseInstalled) -or ($AlsoWindhawk -and $whInstalled)) {
+    Show-Step $(if ($AlsoWindhawk) { 'Click Yes on the Windows prompt. Removing the disguise and Windhawk takes up to 2 minutes...' }
+                else { 'Click Yes on the Windows prompt to remove the disguise...' })
+    # stop here if this fails: deleting the app anyway would leave the admin parts with nothing to remove them
+    [void](Start-DisguiseSetup -Remove -AlsoWindhawk:$AlsoWindhawk)
+  }
+  Show-Step 'Removing shortcuts, settings and the app...'
+  Write-Log 'Uninstalled.'
+  foreach ($l in @($script:StartMenuLnk, $script:DesktopLnk, $script:StartupLnk)) { Remove-Item $l -ErrorAction SilentlyContinue }
+  Remove-Item $script:DataDir -Recurse -Force -ErrorAction SilentlyContinue
+  if (Test-Path $script:InstallDir) {
+    # delete the installed copy after this process exits
+    Start-Process cmd.exe -WindowStyle Hidden -ArgumentList "/c timeout /t 3 >nul & rmdir /s /q `"$script:InstallDir`""
+  }
+}
+
+# ---------------- tray UI ----------------
+function New-DotIcon([System.Drawing.Color]$Color) {
+  $bmp = New-Object System.Drawing.Bitmap 32, 32
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.SmoothingMode = 'AntiAlias'
+  $g.Clear([System.Drawing.Color]::Transparent)
+  $b = New-Object System.Drawing.SolidBrush $Color
+  $g.FillEllipse($b, 3, 3, 26, 26)
+  $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::White), 3
+  $g.DrawArc($pen, 9, 9, 14, 14, 200, 140)   # small "signal" arc
+  $g.FillEllipse([System.Drawing.Brushes]::White, 14, 16, 4, 4)
+  $g.Dispose()
+  [System.Drawing.Icon]::FromHandle($bmp.GetHicon())
+}
+
+function Start-Tray {
+  $mutexOk = $false
+  $script:Mutex = New-Object System.Threading.Mutex($true, 'Local\StealthTetherTray', [ref]$mutexOk)
+  if (-not $mutexOk) { Write-Log 'Tray already running; exiting.'; return }
+
+  [System.Windows.Forms.Application]::EnableVisualStyles()
+  $script:Icons = @{
+    Off     = New-DotIcon ([System.Drawing.Color]::FromArgb(120, 120, 120))
+    On      = New-DotIcon ([System.Drawing.Color]::FromArgb(30, 160, 80))
+    Working = New-DotIcon ([System.Drawing.Color]::FromArgb(220, 160, 0))
+    Error   = New-DotIcon ([System.Drawing.Color]::FromArgb(200, 50, 50))
+  }
+  $ni = New-Object System.Windows.Forms.NotifyIcon
+  $script:Tray = $ni
+  $ni.Visible = $true
+
+  $menu = New-Object System.Windows.Forms.ContextMenuStrip
+  $miOn   = $menu.Items.Add('Stealth ON')
+  $miOff  = $menu.Items.Add('Stealth OFF')
+  [void]$menu.Items.Add('-')
+  $miPhone = $menu.Items.Add('Choose phone...')
+  $miAuto  = New-Object System.Windows.Forms.ToolStripMenuItem 'Auto-reconnect'
+  $miStart = New-Object System.Windows.Forms.ToolStripMenuItem 'Start with Windows'
+  [void]$menu.Items.Add($miAuto); [void]$menu.Items.Add($miStart)
+  $miDisg  = $menu.Items.Add('Set up tile disguise...')
+  $miLog   = $menu.Items.Add('Open log')
+  [void]$menu.Items.Add('-')
+  $miUninst = $menu.Items.Add('Uninstall / clean up...')
+  $miExit   = $menu.Items.Add('Exit')
+  $ni.ContextMenuStrip = $menu
+  # show a check mark once the tile disguise is set up (it's a one-time action, so the item stays clickable to redo it)
+  # and say when it must be redone: the protected copy in Program Files is older than this app
+  $menu.add_Opening({
+    $ok = Test-DisguiseInstalled
+    $pfVer = $null
+    # compare only the disguise code's fingerprint (see build.ps1), so an app-only update doesn't ask for this
+    if ($ok) { $pfVer = (Select-String -Path $script:PfScript -Pattern "^\`$DisguiseVersion = '(.+)'" -ErrorAction SilentlyContinue | Select-Object -First 1).Matches.Groups[1].Value }
+    $current = $ok -and $pfVer -and ($pfVer -eq $DisguiseVersion)
+    $miDisg.Checked = $current
+    $miDisg.Text = if (-not $ok) { 'Set up tile disguise...' }
+                   elseif (-not $current) { 'Update tile disguise (new version available)...' }
+                   else { 'Tile disguise set up (redo...)' }
+  })
+
+  $script:LastNetCheck = [datetime]::MinValue
+  $script:NetOk = $false
+  $script:Busy = $false
+  $script:DownCount = 0
+  $script:LastReconnect = [datetime]::MinValue
+
+  $refresh = {
+    $cfg = Get-Config
+    $miAuto.Checked = [bool]$cfg.AutoReconnect
+    $miStart.Checked = Get-StartWithWindows
+    $miOn.Enabled = -not $cfg.StealthOn
+    $miOff.Enabled = [bool]$cfg.StealthOn
+    if ($script:Busy) { $ni.Icon = $script:Icons.Working; $ni.Text = 'Stealth Tether: working...'; return }
+    if (-not $cfg.StealthOn) { $ni.Icon = $script:Icons.Off; $ni.Text = 'Stealth Tether: OFF'; return }
+    $pan = Get-PanStatus
+    if ($pan.Up -and ((Get-Date) - $script:LastNetCheck).TotalSeconds -gt 30) {
+      $script:NetOk = Test-Internet; $script:LastNetCheck = Get-Date
+    }
+    if ($pan.Up -and $script:NetOk) { $ni.Icon = $script:Icons.On; $ni.Text = "Stealth Tether: ON ($($cfg.PhoneName))" }
+    else { $ni.Icon = $script:Icons.Error; $ni.Text = 'Stealth Tether: ON, phone link down' }
+  }
+
+  # status popup instead of Windows notifications (those stay in the notification history = a giveaway)
+  $script:Popup = New-Object StealthTether.StatusPopup
+  $script:UiPump = { [System.Windows.Forms.Application]::DoEvents() }
+
+  # Work runs on the UI thread; Wait-Ui/Show-Step keep the popup drawing meanwhile.
+  # The work returns the final message (shown as done) or throws (shown in red).
+  $runAction = {
+    param([scriptblock]$Work, [string]$Label)
+    if ($script:Busy) { Show-Step 'Still working on the last step... please wait.'; return }
+    $script:Busy = $true; & $refresh; [System.Windows.Forms.Application]::DoEvents()
+    try {
+      $msg = & $Work
+      if ($msg) { Show-Step "$msg" -Done }
+    } catch {
+      Write-Log "$Label failed: $($_.Exception.Message)"
+      Show-Step "$Label didn't finish: $($_.Exception.Message)" -Fail
+    } finally {
+      $script:Busy = $false; $script:LastNetCheck = [datetime]::MinValue; & $refresh
+    }
+  }
+
+  $doOn  = { & $runAction { $p = (Get-Config).PhoneName
+      if (Enable-Stealth) { "Stealth ON. You're online through $p." }
+      else { throw "connected to $p, but no internet came through yet. Check mobile data on the phone; the app keeps trying." } } 'Stealth ON' }
+  $doOff = { & $runAction { Disable-Stealth; 'Stealth OFF. Everything is back to normal.' } 'Stealth OFF' }
+
+  $miOn.add_Click($doOn)
+  $miOff.add_Click($doOff)
+  $miPhone.add_Click({ & $runAction { $p = Resolve-Phone -ForcePick; if ($p) { "Phone: $($p.Name)" } } 'Choose phone' })
+  $miAuto.add_Click({ $c = Get-Config; $c.AutoReconnect = -not [bool]$c.AutoReconnect; Save-Config $c; & $refresh })
+  $miStart.add_Click({
+    if (-not (Test-Path $script:InstalledScript)) { Install-App $script:EntryScript }
+    Set-StartWithWindows (-not (Get-StartWithWindows)); & $refresh })
+  $miDisg.add_Click({ & $runAction {
+      Show-Step 'Click Yes on the Windows prompt. Setup then takes up to 2 minutes; please wait.'
+      if (Start-DisguiseSetup) {   # throws with the reason if it fails
+        Show-Step 'Applying the disguise...'
+        if ((Get-Config).StealthOn) { [void](Set-TileDisguise $true) }
+        'Tile disguise is set up.'
+      } else { throw 'Setup was cancelled or failed (see log).' } } 'Tile disguise setup' })
+  $miLog.add_Click({ if (Test-Path $script:LogPath) { Start-Process notepad.exe $script:LogPath } })
+  $miUninst.add_Click({
+    if ($script:Busy) { Show-Step 'Still working on the last step... please wait.'; return }
+    $a = [System.Windows.Forms.MessageBox]::Show(
+      "Uninstall Stealth Tether?`n`nThis will:`n" +
+      "  - turn Stealth OFF and put your settings back (airplane mode, Wi-Fi, Bluetooth)`n" +
+      "  - remove the Quick Settings disguise, the network hiding, the scheduled tasks`n" +
+      "    and the protected copy in Program Files (one Windows prompt)`n" +
+      "  - remove the shortcuts, Start with Windows, settings, log and the app itself`n`n" +
+      "Smart App Control is not touched. Your phone stays paired.",
+      'Stealth Tether', 'YesNo', 'Question')
+    if ($a -ne 'Yes') { return }
+    $alsoWh = $false
+    if (Test-Path "$script:WhDir\windhawk.exe") {
+      $others = Get-OtherWindhawkMods
+      $note = if ($others.Count) { "`n`nNote: Windhawk also has other mods: $($others -join ', '). They would stop working." }
+              else { "`n`nStealth Tether's mod is the only one in Windhawk." }
+      $w = [System.Windows.Forms.MessageBox]::Show(
+        "Also uninstall Windhawk?`n`nWindhawk was installed for the Quick Settings disguise. Choose No if you use it for anything else." + $note,
+        'Stealth Tether', 'YesNo', 'Question')
+      $alsoWh = ($w -eq 'Yes')
+    }
+    $script:UninstallDone = $false
+    & $runAction { Uninstall-App -AlsoWindhawk:$alsoWh; $script:UninstallDone = $true
+      if ($alsoWh) { 'Stealth Tether and Windhawk are uninstalled.' } else { 'Stealth Tether is uninstalled.' } } 'Uninstall'
+    if ($script:UninstallDone) {
+      Wait-Ui 4000   # let the popup be read
+      $ni.Visible = $false; [System.Windows.Forms.Application]::Exit()
+    } })
+  $miExit.add_Click({ $ni.Visible = $false; [System.Windows.Forms.Application]::Exit() })
+
+  # left click = toggle
+  $ni.add_MouseClick({ param($s, $e)
+    if ($e.Button -eq 'Left') { if ((Get-Config).StealthOn) { & $doOff } else { & $doOn } } })
+
+  # status + auto-reconnect timer
+  $timer = New-Object System.Windows.Forms.Timer
+  $timer.Interval = 5000
+  $timer.add_Tick({
+    try {
+      & $refresh
+      $cfg = Get-Config
+      if ($cfg.StealthOn -and $cfg.AutoReconnect -and -not $script:Busy) {
+        if ((Get-PanStatus).Up) { $script:DownCount = 0 }
+        else {
+          $script:DownCount++
+          if ($script:DownCount -ge 2 -and ((Get-Date) - $script:LastReconnect).TotalSeconds -gt 30) {
+            $script:LastReconnect = Get-Date
+            Write-Log 'Auto-reconnect: phone link down, reconnecting'
+            & $runAction { Show-Step "Phone connection dropped. Reconnecting to $($cfg.PhoneName)..."
+              $r = Connect-PhonePan $cfg.PhoneName; Write-Log "Auto-reconnect: $r"; 'Reconnected to the phone.' } 'Auto-reconnect'
+          }
+        }
+      }
+    } catch { Write-Log "Timer error: $_" }
+  })
+  $timer.Start()
+
+  # first run: make sure a phone is chosen
+  if (-not (Get-Config).PhoneAddress) { [void](Resolve-Phone) }
+  & $refresh
+  Write-Log "Tray started (v$Version)"
+  [System.Windows.Forms.Application]::Run()
+  $timer.Stop(); $ni.Dispose()
+  $script:Mutex.ReleaseMutex()
+  Write-Log 'Tray exited'
+}
+
+# ---------------- entry ----------------
+function Invoke-Main([string]$Action) {
+  switch ($Action) {
+    ''          { Start-Tray }
+    'tray'      { Start-Tray }
+    'on'        { $r = Enable-Stealth -NoUi; "Stealth ON. Internet: $r" }
+    'off'       { Disable-Stealth; 'Stealth OFF' }
+    'status'    { Get-StatusText }
+    'phones'    { Get-NapPhones | Format-Table -AutoSize | Out-String }
+    'install'   { Install-App $script:EntryScript; Start-Process $script:DesktopLnk; 'Installed. Shortcuts: Start menu + Desktop.' }
+    'uninstall' { Uninstall-App; 'Uninstalled.' }
+    'uninstall-all' { Uninstall-App -AlsoWindhawk; 'Uninstalled (Windhawk too).' }
+    # --- tile disguise ---
+    'setup-disguise'     { try { Install-Disguise $script:EntryScript (@(Get-NapPhones) | ForEach-Object Name); 'Disguise set up.' }
+                           catch { Write-Log "Disguise setup failed: $($_.Exception.Message)"; throw } }
+    'remove-disguise'    { try { Uninstall-Disguise; 'Disguise removed.' }
+                           catch { Write-Log "Disguise setup failed: $($_.Exception.Message)"; throw } }
+    'remove-disguise-all' { try { Uninstall-Disguise; Uninstall-Windhawk; 'Disguise and Windhawk removed.' }
+                            catch { Write-Log "Disguise setup failed: $($_.Exception.Message)"; throw } }
+    'disguise-apply-on'  { Set-DisguiseSettings $true }    # run by the elevated scheduled task
+    'disguise-apply-off' { Set-DisguiseSettings $false }   # run by the elevated scheduled task
+    'disguise-on'        { Set-TileDisguise $true }
+    'disguise-off'       { Set-TileDisguise $false }
+    default     { "Unknown action '$Action'. Use: tray | on | off | status | phones | install | uninstall | setup-disguise | remove-disguise | disguise-on | disguise-off" }
+  }
+}

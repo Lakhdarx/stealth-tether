@@ -1,0 +1,9 @@
+﻿# build output (attach to a GitHub release instead)
+dist/
+# local development data: dev log, test results, compiled mod DLLs, personal notes
+private/
+dev/
+test-results/*
+!test-results/README.md
+*.dll
+*.log
