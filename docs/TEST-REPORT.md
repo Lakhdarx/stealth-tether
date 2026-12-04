@@ -1,0 +1,54 @@
+# Test report
+
+## 2026-12-04 21:00, full test session (v2026.12.04.2033 -> 2059), dark mode, English Windows 11 26300
+Tool: `tools/test-full.ps1` (one step at a time, checks every value; log in `test-results\test-full.txt`).
+The PC stayed on Wi-Fi the whole time; "internet through the phone" was checked with `curl --interface <PAN IP>`.
+
+### Stealth ON / OFF
+| Case | Result |
+|---|---|
+| OFF from ON (saved: airplane off, Bluetooth off) | 8/8 PASS, 15 s: airplane, Wi-Fi, Bluetooth, BT tray icon restored; mod unloaded; network not hidden; Settings closed |
+| ON from a normal PC (airplane off, Bluetooth off) | 10/10 PASS, 21 s: airplane on, Bluetooth on, internet through the phone, network hidden, tray icon hidden, mod loaded (32 rules), saved state right |
+| ON again while ON | 10/10 PASS, 9 s: saved state kept from the first ON |
+| ON when already tethered (airplane on, Bluetooth on, phone connected) | 10/10 PASS, 17 s |
+| OFF after that | 9/9 PASS, 21 s: the phone link is put back (it drops when the network is un-hidden) |
+| OFF when already OFF (no saved state) | PASS: only switches the disguise off, logs "No saved state" |
+| Tray left-click OFF, then ON (real user path, started through Explorer) | PASS: 8 s / 18 s, BT tray icon really hidden/shown (checked outside Claude's package) |
+| Wi-Fi during all of this | never turned off (Windows remembers Wi-Fi on in airplane mode on this PC) |
+
+### Link problems while ON (tray running, auto-reconnect on)
+| Case | Before | After fix (v2059) |
+|---|---|---|
+| Phone link dropped | back after ~75 s (1st try: phone not ready, 2nd after 60 s) | back after 29 s |
+| PC's Bluetooth radio switched off | **never came back** (kept trying with Bluetooth off; message told to check the phone) | Bluetooth switched back on, link back after 40 s |
+| Airplane mode toggled off and on by hand | link survived (Windows keeps Bluetooth on) | same |
+
+### Disguise (checked with UI Automation dumps, Stealth ON)
+- Settings > Bluetooth & devices: switch shows Off, "Bluetooth is turned off" under it and on every Bluetooth device,
+  2.4 GHz keyboard untouched. PASS
+- Settings > Home, "Bluetooth devices" card: same. PASS
+- Settings > Network & internet > Advanced network settings: only Ethernet and Wi-Fi listed. PASS
+- After OFF: Settings shows the real state (Bluetooth really off). PASS
+- Not checked by me: the Quick Settings tile (the user asked me not to test it myself).
+
+### Other
+- CLI: `status`, `phones`, unknown action: PASS. Build + syntax check: PASS.
+- Starting the tray a second time: exits ("Tray already running"). PASS
+- config.json missing / broken JSON -> defaults (logged); unknown saved phone -> falls back to the paired one;
+  extra keys kept. PASS. Note: a broken config also loses the saved state (writes are atomic, so unlikely).
+
+### Findings
+1. FIXED: auto-reconnect never switched Bluetooth back on (see above).
+2. FIXED: first retry after a drop waited 60 s; the red "can't reach" popup appeared even though the phone only needed
+   ~20 s. Now 20 s, and the popup waits for the second failure.
+3. Open, minor: UI Automation (screen readers, Narrator) still reads the real values: the Bluetooth switch reports
+   "On", device rows say "State Connected". The styler only changes what is drawn. Only a giveaway for someone using a
+   screen reader or an inspection tool.
+4. Test-only: Claude's shell is a packaged app, so its HKCU writes are virtualized; the BT tray icon value it sees is
+   not the real one. Check from a process started through Explorer.
+
+### Not covered yet (needs the user)
+- Tray right-click menu items (Windows only lets Claude left-click the taskbar).
+- Uninstall / clean up end to end (Windows prompts).
+- Phone side: tethering off on the phone, phone out of range.
+- Quick Settings tile visuals.
