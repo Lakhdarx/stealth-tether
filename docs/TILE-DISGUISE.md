@@ -74,3 +74,15 @@ Security note: the tasks only run the protected copy in Program Files with fixed
 - Tray menu > Uninstall / clean up (also removes the disguise, with one prompt), or
   `StealthTether.ps1 remove-disguise` as admin: deletes the tasks, the mod registration + DLL, `C:\Program Files\StealthTether`.
 - Windhawk itself: Settings > Apps > Windhawk > Uninstall.
+
+## Other places that still show the connection (checked 2026-12-04, Stealth ON)
+| Where | Shows | Status |
+|---|---|---|
+| Taskbar tooltip, Quick Settings tile, Settings > Network & internet main page | nothing | hidden |
+| Control Panel > Network Connections | "Bluetooth Network Connection - Connected to <phone>" | visible |
+| Settings > Network & internet > Advanced network settings | "Bluetooth Network Connection" in the adapter list | visible (no "Connected") |
+| Task Manager > Performance | "Bluetooth PAN" with the IP address | visible |
+| Settings > Bluetooth & devices | Bluetooth switch "On"; Devices: "<phone> - Connected, using Personal Area Network" | visible |
+
+Tried: Windows' hidden-adapter flag (NCF_HIDDEN, `tools/test-hide-adapter.ps1`). It only hides the adapter from
+`Get-NetAdapter`; Network Connections still lists it. Not used.
