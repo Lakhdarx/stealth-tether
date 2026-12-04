@@ -184,7 +184,11 @@ function Enable-Stealth([switch]$NoUi) {
       Wait-Ui 3000
     }
   }
-  if (-not $r) { throw "Could not connect to $($phone.Name). Is Bluetooth tethering on in the phone? ($err)" }
+  if (-not $r) {
+    # "No 'Access point' option" = Windows doesn't see the phone sharing internet over Bluetooth right now
+    $hint = if ($err -match "No 'Access point' option") { 'the phone is not sharing internet over Bluetooth' } else { $err }
+    throw "Could not connect to $($phone.Name): $hint. On the phone, turn on Bluetooth AND Bluetooth tethering (turning Bluetooth off also turns tethering off). The app keeps retrying in the background."
+  }
   Write-Log "Connect: $r"
   # right after (re)connecting, the phone hands out the address/route; that took 10-30 s (2026-12-03 18:03, 18:08)
   Show-Step 'Connected. Waiting for the internet to come through... (up to 45 s)'
@@ -335,6 +339,7 @@ function Start-Tray {
   $menu = New-Object System.Windows.Forms.ContextMenuStrip
   $miOn   = $menu.Items.Add('Stealth ON')
   $miOff  = $menu.Items.Add('Stealth OFF')
+  $miRecon = $menu.Items.Add('Reconnect now')
   [void]$menu.Items.Add('-')
   $miPhone = $menu.Items.Add('Choose phone...')
   $miAuto  = New-Object System.Windows.Forms.ToolStripMenuItem 'Auto-reconnect'
@@ -375,6 +380,7 @@ function Start-Tray {
   $script:Busy = $false
   $script:DownCount = 0
   $script:LastReconnect = [datetime]::MinValue
+  $script:ReconnectFails = 0
 
   $refresh = {
     $cfg = Get-Config
@@ -382,6 +388,7 @@ function Start-Tray {
     $miStart.Checked = Get-StartWithWindows
     $miOn.Enabled = -not $cfg.StealthOn
     $miOff.Enabled = [bool]$cfg.StealthOn
+    $miRecon.Enabled = [bool]$cfg.StealthOn
     if ($script:Busy) { $ni.Icon = $script:Icons.Working; $ni.Text = 'Stealth Tether: working...'; return }
     if (-not $cfg.StealthOn) { $ni.Icon = $script:Icons.Off; $ni.Text = 'Stealth Tether: OFF'; return }
     $pan = Get-PanStatus
@@ -389,6 +396,7 @@ function Start-Tray {
       $script:NetOk = Test-Internet; $script:LastNetCheck = Get-Date
     }
     if ($pan.Up -and $script:NetOk) { $ni.Icon = $script:Icons.On; $ni.Text = "Stealth Tether: ON ($($cfg.PhoneName))" }
+    elseif ($script:ReconnectFails -gt 0) { $ni.Icon = $script:Icons.Error; $ni.Text = "Stealth Tether: ON, can't reach phone (retrying)" }
     else { $ni.Icon = $script:Icons.Error; $ni.Text = 'Stealth Tether: ON, phone link down' }
   }
 
@@ -426,6 +434,15 @@ function Start-Tray {
 
   $miOn.add_Click($doOn)
   $miOff.add_Click($doOff)
+  $miRecon.add_Click({ & $runAction { $c = Get-Config
+      Show-Step "Reconnecting to $($c.PhoneName)..."
+      try { $r = Connect-PhonePan $c.PhoneName }
+      catch {
+        $script:ReconnectFails = [Math]::Max(1, $script:ReconnectFails); $script:LastReconnect = Get-Date
+        throw "can't reach $($c.PhoneName). On the phone, check that Bluetooth AND Bluetooth tethering are on."
+      }
+      Write-Log "Reconnect now: $r"; $script:ReconnectFails = 0; $script:DownCount = 0
+      "Connected to $($c.PhoneName)." } 'Reconnect' })
   $miPhone.add_Click({ & $runAction { $p = Resolve-Phone -ForcePick; if ($p) { "Phone: $($p.Name)" } } 'Choose phone' })
   $miAuto.add_Click({ & $safe { $c = Get-Config; $c.AutoReconnect = -not [bool]$c.AutoReconnect; Save-Config $c; & $refresh } 'Auto-reconnect' })
   $miStart.add_Click({ & $safe {
@@ -480,15 +497,36 @@ function Start-Tray {
     try {
       & $refresh
       $cfg = Get-Config
+      if (-not $cfg.StealthOn) { $script:ReconnectFails = 0 }
       if ($cfg.StealthOn -and $cfg.AutoReconnect -and -not $script:Busy) {
-        if ((Get-PanStatus).Up) { $script:DownCount = 0 }
+        if ((Get-PanStatus).Up) { $script:DownCount = 0; $script:ReconnectFails = 0 }
         else {
           $script:DownCount++
-          if ($script:DownCount -ge 2 -and ((Get-Date) - $script:LastReconnect).TotalSeconds -gt 30) {
-            $script:LastReconnect = Get-Date
-            Write-Log 'Auto-reconnect: phone link down, reconnecting'
-            & $runAction { Show-Step "Phone connection dropped. Reconnecting to $($cfg.PhoneName)..."
-              $r = Connect-PhonePan $cfg.PhoneName; Write-Log "Auto-reconnect: $r"; 'Reconnected to the phone.' } 'Auto-reconnect'
+          # Wait longer after each failed try: 30 s, 1, 2, 4, then every 5 min. Only the FIRST failure shows a
+          # message; later tries run quietly (red icon + tooltip), so a phone with Bluetooth/tethering off doesn't
+          # cause a popup every half minute (seen 2026-12-04 16:15-16:18).
+          $wait = [Math]::Min(300, 30 * [Math]::Pow(2, $script:ReconnectFails))
+          if ($script:DownCount -ge 2 -and ((Get-Date) - $script:LastReconnect).TotalSeconds -ge $wait) {
+            $quiet = $script:ReconnectFails -gt 0
+            Write-Log "Auto-reconnect: phone link down, reconnecting (try $($script:ReconnectFails + 1))"
+            $script:Busy = $true
+            try {
+              if (-not $quiet) { & $refresh; Show-Step "Phone connection dropped. Reconnecting to $($cfg.PhoneName)..." }
+              $r = Connect-PhonePan $cfg.PhoneName
+              Write-Log "Auto-reconnect: $r"
+              $script:ReconnectFails = 0; $script:DownCount = 0
+              Show-Step "Reconnected to $($cfg.PhoneName)." -Done
+            } catch {
+              $script:ReconnectFails++
+              $next = [int]([Math]::Min(300, 30 * [Math]::Pow(2, $script:ReconnectFails)))
+              Write-Log "Auto-reconnect failed: $($_.Exception.Message) (next try in $next s)"
+              if (-not $quiet) {
+                Show-Step "Can't reach $($cfg.PhoneName). On the phone, check that Bluetooth AND Bluetooth tethering are on (turning Bluetooth off also turns tethering off). Retrying in the background." -Fail
+              }
+            } finally {
+              $script:Busy = $false; $script:LastReconnect = Get-Date; $script:LastNetCheck = [datetime]::MinValue
+              try { & $refresh } catch { Write-Log "Refresh error: $_" }
+            }
           }
         }
       }
