@@ -7,6 +7,10 @@
   - Disguise: tile names `AutomationProperties.Name=Bluetooth` and the label text "Bluetooth" (disguise-styles.json)
 - [ ] **Light mode** (all work so far was tuned in dark mode). Rework and test everything in light mode: the Quick
   Settings tile (the user says it differs in light mode) and the Settings page disguise (switch colors: light values are Windows' standard ones, untested).
+- [ ] **Investigate dropping airplane mode** (user idea, 2026-12-04 21:46, not started): with airplane mode turned off
+  by hand during Stealth, the taskbar still says "No internet access / No connections available" (the hidden PAN
+  network does the job). Airplane mode was only there to hide the connection, so Stealth might not need it at all.
+  Check: Wi-Fi tile/icon, tooltip, Settings pages, what happens when Wi-Fi is on.
 - [ ] **Task Manager** (postponed 2026-12-04): Performance tab shows "Bluetooth PAN" with the IP address during
   Stealth. Not disguised yet.
 - [ ] **Control Panel > Network Connections** (postponed 2026-12-04): still lists "Bluetooth Network Connection -
