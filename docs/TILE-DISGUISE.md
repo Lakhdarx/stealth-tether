@@ -86,3 +86,22 @@ Security note: the tasks only run the protected copy in Program Files with fixed
 
 Tried: Windows' hidden-adapter flag (NCF_HIDDEN, `tools/test-hide-adapter.ps1`). It only hides the adapter from
 `Get-NetAdapter`; Network Connections still lists it. Not used.
+
+## Settings > Bluetooth & devices (in progress, 2026-12-04)
+Reference: what Windows really shows with Bluetooth off (`tools/dump-settings-page.ps1`):
+- switch "Off"; the line under "Bluetooth" (AutomationId `SystemSettings_Device_DiscoverableAs_DiscoverableAsTextBlock`)
+  says "Bluetooth is turned off"
+- every Bluetooth device's status line says "Bluetooth is turned off"; Connect buttons greyed out
+- Swift Pair switch shows Off; non-Bluetooth devices (e.g. a 2.4 GHz keyboard dongle) don't change
+
+Switch test (`tools/test-settings-switch.ps1`, round 3 works): the styler mod loads into `SystemSettings.exe`
+unchanged (just add it to Include). Lessons:
+- a rule on the ToggleSwitch itself (`ToggleSwitch[AutomationProperties.AutomationId=...]`) never applies: the id is
+  set after the mod checks the element. Rules on its template parts (`... > * > Part`) work. So clicks are blocked
+  with `IsHitTestVisible=False` on `ToggleSwitch[...] > Grid` and `Grid#SwitchAreaGrid` (tested: Bluetooth stays on).
+- the knobs are `Border#SwitchKnobOn/Off` (not Ellipses). Their Background is animated by the visual states, so the
+  knob color comes from `BorderBrush` + `BorderThickness=6` (not animated).
+- "Off" look: `OnContentPresenter` Content=Off, `Grid#SwitchKnob` Margin=-20,0,0,0, `Rectangle#SwitchKnobBounds`
+  Fill #09FFFFFF / Stroke #9AFFFFFF (dark mode).
+- `Remove-ItemProperty -Name 'controlStyles[0].target'` silently does nothing ([0] is a wildcard); use .NET
+  `RegistryKey.DeleteValue`.
