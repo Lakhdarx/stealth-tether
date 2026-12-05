@@ -24,7 +24,7 @@
   - Uninstall / clean up end to end (only code-reviewed so far), then reinstall + "Set up tile disguise"
   - Uninstall that also removes Windhawk
   - Fresh-PC first run: no phone chosen yet / no paired phone (needs a second PC or unpairing the phone)
-  - Start with Windows after a reboot
+  - ~~Start with Windows after a reboot~~: done 2026-12-05 (with Silent mode, PASS)
 - [x] ~~Watch a real Stealth ON with a slow phone~~: seen 2026-12-04 21:25 (tethering off): waits, retries, then a clear message.
 - [ ] **Unpaired phone may still be offered**: `Get-NapPhones` uses `Get-PnpDevice` without `-PresentOnly`, so a phone
   removed from Bluetooth may still be listed and "Saved phone is no longer paired" never triggers. Needs a test with
@@ -38,8 +38,7 @@
 - [ ] Hardware and connection properties: the **Copy** button still copies the Bluetooth adapter's details. User: fine as is.
 - [ ] Elevated runs compile the C# parts with Add-Type, which uses the user's TEMP folder. Low risk (short window),
   but the elevated tasks could load precompiled types instead.
-- [ ] **Silent mode** (built and tested 2026-12-05, docs/TEST-REPORT.md): user tested Exit > Cancel and unticking
-  Silent mode. Still to try: the new Exit (turns Stealth OFF, then closes) and a real reboot with Start with Windows.
+- [x] **Silent mode**: built and fully tested 2026-12-05 with the user, incl. the new Exit and a real reboot (docs/TEST-REPORT.md).
 - [ ] **Discuss: auto-reconnect cooldowns** (user, 2026-12-05, discuss later, don't change yet). Today 30 s after a drop,
   then 20 s, 1, 2, 4 min, then every 5 min (`Get-ReconnectWait`). In the Silent mode test, tethering came back on but
   the reconnect waited ~4 min for the next retry.
