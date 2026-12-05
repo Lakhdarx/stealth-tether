@@ -30,6 +30,9 @@ so an install made from there is invisible to your own shortcuts.
 | `tools\test-hide-pan.ps1 on/off` (admin) | hide/unhide the Bluetooth network from the network list |
 | `tools\test-hide-cycle.ps1` | Stealth OFF/ON with the installed app, recording the network list each step |
 | `tools\inspect-quicksettings.ps1`, `tools\wait-dump-quicksettings.ps1` | dump Quick Settings via UI Automation |
+| `tools\test-full.ps1 -Step <step>` | one step of the full test (snap, on, off, prep-..., drop-link, radio-off/on) with checks; never turns Wi-Fi off |
+| `tools\test-settings-live.ps1 -Dll <build>` (admin) | 45-min live session: test build of the mod, logging, tree dump, test rules from a JSON file; `-ExtraInclude Taskmgr.exe` probes another app |
+| `tools\dump-settings-page.ps1` | dump the open Settings page via UI Automation |
 
 Results go to `test-results\` (git-ignored: they contain your phone name and network details).
 

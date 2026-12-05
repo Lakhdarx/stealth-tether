@@ -7,11 +7,9 @@
   - Disguise: tile names `AutomationProperties.Name=Bluetooth` and the label text "Bluetooth" (disguise-styles.json)
 - [ ] **Light mode** (all work so far was tuned in dark mode). Rework and test everything in light mode: the Quick
   Settings tile (the user says it differs in light mode) and the Settings page disguise (switch colors: light values are Windows' standard ones, untested).
-- [x] **Drop airplane mode** (user idea, 2026-12-04 21:46; done 2026-12-05, Stealth no longer touches it): with airplane mode turned off
-  by hand during Stealth, the taskbar still says "No internet access / No connections available" (the hidden PAN
-  network does the job). Airplane mode was only there to hide the connection, so Stealth might not need it at all.
-  Check: Wi-Fi tile/icon, tooltip, Settings pages, what happens when Wi-Fi is on.
-- [ ] **Task Manager** (postponed 2026-12-04): Performance tab shows "Bluetooth PAN" with the IP address during
+- [x] **Drop airplane mode** (user idea, 2026-12-04 21:46): done 2026-12-05 (v2026.12.05.1445), Stealth no longer
+  touches it; the user checked that Windows still looks fully offline.
+- [ ] **Task Manager** (postponed 2026-12-04, and again 2026-12-05: "a bit of work"): Performance tab shows "Bluetooth PAN" with the IP address during
   Stealth. Not disguised yet. Probe 2026-12-05: the styler mod does load into Taskmgr.exe (XAML islands), but the
   tree dump finds no root there (`Window::Current()` is null in islands). An island-root dump is parked in
   `dev\taskmgr-island-dump.patch` (build 101949 was still blocked by Smart App Control at 01:35). Next: wait for the
@@ -32,11 +30,11 @@
   removed from Bluetooth may still be listed and "Saved phone is no longer paired" never triggers. Needs a test with
   an unpaired phone before changing (Bluetooth-off devices must still be found).
 - [ ] **Screen readers still see the real state** (UI Automation): the Bluetooth switch reports "On" and device rows
-  "State Connected" (docs/TEST-REPORT.md, finding 3). Minor.
+  "State Connected" (docs/TEST-REPORT.md, finding 3). Minor; user: fine as is.
 - [ ] Setup said "Prebuilt ... is blocked by Smart App Control" for a build SAC allowed minutes before (2026-12-05
   00:46), then compiled a new one (30 s, worked). Likely the freshly copied file was still being scanned (seen in
   testing: LoadLibrary error 126 for a few minutes). Log the error code and retry the prebuilt briefly
   (Wait-SacAllowsDll) before compiling. Changes the disguise fingerprint, so bundle it with the next disguise change.
-- [ ] Hardware and connection properties: the **Copy** button still copies the Bluetooth adapter's details.
+- [ ] Hardware and connection properties: the **Copy** button still copies the Bluetooth adapter's details. User: fine as is.
 - [ ] Elevated runs compile the C# parts with Add-Type, which uses the user's TEMP folder. Low risk (short window),
   but the elevated tasks could load precompiled types instead.

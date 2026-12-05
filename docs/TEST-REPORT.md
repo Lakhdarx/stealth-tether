@@ -65,5 +65,12 @@ The PC stayed on Wi-Fi the whole time; "internet through the phone" was checked 
   - 2 s later auto-reconnect replaced it with "Phone connection dropped" (the link was never up). Now auto-reconnect
     starts quietly ~20 s later after a failed Stealth ON.
 
-### Not covered yet (needs the user)
-- Uninstall / clean up end to end (Windows prompts).
+## 2026-12-05 15:02, without airplane mode (v2026.12.05.1445)
+- Stealth ON from airplane off, Wi-Fi on, Bluetooth off: airplane mode stayed off, Bluetooth on, network hidden,
+  disguise on. The phone's tethering was switched on during the tries: Stealth ON gave up after 2 tries with the
+  plain message, auto-reconnect connected 23 s later (as designed). PASS
+- User check: Windows looks fully offline (taskbar, Quick Settings, Settings). PASS
+
+## Not covered yet (needs the user)
+- Uninstall / clean up end to end (Windows prompts), and uninstall that also removes Windhawk.
+- Fresh-PC first run; Start with Windows after a reboot.

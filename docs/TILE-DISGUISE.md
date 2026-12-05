@@ -61,14 +61,14 @@ Security note: the tasks only run the protected copy in Program Files with fixed
     (needs LoggingEnabled=1 on the mod, admin) .
 - If the "off" look doesn't match exactly, adjust the colors in `New-DisguiseStyles` (src/Disguise.ps1) and re-run setup.
 
-## Other giveaways (open)
+## Quick Settings and taskbar giveaways
 | Where | What it shows | Idea |
 |---|---|---|
 | Label under the Bluetooth tile | phone name / "Connected (2)" | **Done** (2026-12-03 17:42): forced to "Bluetooth" (LabelText in disguise-styles.json, for non-English Windows) |
 | ">" next to the Bluetooth tile | opened the device list ("<phone> Connected") | **Done** (2026-12-03 17:48): ignores clicks; tile + ">" also not reachable by keyboard |
-| Hover tooltip of the taskbar network icon | "Network 2, **Internet access**, Airplane mode" | **Done** (2026-12-03 18:03): PAN adapter marked `*NdisDeviceType=1` during Stealth ON, so Windows doesn't list it; tooltip shows "No internet access / Airplane mode" (Bluetooth only). Side effect: apps that ask Windows if you're online may say offline; Brave works |
-| Settings > Network & internet | "Bluetooth Network Connection: Connected" | Probably fixed by the same change (not checked) |
-| Wi-Fi connected at the same time | listed in the tooltip | Out of scope: the tool is meant for Bluetooth only |
+| Hover tooltip of the taskbar network icon | "Network 2, **Internet access**, Airplane mode" | **Done** (2026-12-03 18:03): PAN adapter marked `*NdisDeviceType=1` during Stealth ON, so Windows doesn't list it; tooltip shows "No internet access" (airplane mode is not needed for this, so Stealth stopped using it on 2026-12-05). Side effect: apps that ask Windows if you're online may say offline; Brave works |
+| Settings > Network & internet | "Bluetooth Network Connection: Connected" | **Done** by the same change (checked 2026-12-04) |
+| Wi-Fi connected at the same time | listed in the tooltip | Out of scope: Stealth leaves Wi-Fi as it was; a real Wi-Fi connection is shown honestly |
 | Bluetooth icon near the clock | Bluetooth icon | **Done** (hidden during Stealth ON) |
 
 ## Undo
@@ -76,14 +76,14 @@ Security note: the tasks only run the protected copy in Program Files with fixed
   `StealthTether.ps1 remove-disguise` as admin: deletes the tasks, the mod registration + DLL, `C:\Program Files\StealthTether`.
 - Windhawk itself: Settings > Apps > Windhawk > Uninstall.
 
-## Other places that still show the connection (checked 2026-12-04, Stealth ON)
+## All places that can show the connection (checked 2026-12-04/05, Stealth ON)
 | Where | Shows | Status |
 |---|---|---|
-| Taskbar tooltip, Quick Settings tile, Settings > Network & internet main page | nothing | hidden |
-| Control Panel > Network Connections | "Bluetooth Network Connection - Connected to <phone>" | visible |
+| Taskbar tooltip, Quick Settings tile, Settings > Network & internet main page | nothing | hidden (also with airplane mode off, checked by the user 2026-12-05) |
+| Control Panel > Network Connections | "Bluetooth Network Connection - Connected to <phone>" | visible (postponed, rarely opened) |
 | Settings > Network & internet > Advanced network settings | "Bluetooth Network Connection" in the adapter list | **hidden** since 2026-12-04 (the row is gone, like real Bluetooth off) |
 | Settings > ... > Advanced network settings > Hardware and connection properties | a "Bluetooth Network Connection" block (description, MAC, status, DNS) | **hidden** since 2026-12-05 (mod 1.8.3) |
-| Task Manager > Performance | "Bluetooth PAN" with the IP address | visible |
+| Task Manager > Performance | "Bluetooth PAN" with the IP address | visible (postponed 2026-12-05: needs mod work for XAML islands, see TODO) |
 | Settings > Bluetooth & devices (+ Home page card) | Bluetooth switch "On"; Devices: "<phone> - Connected, using Personal Area Network" | **hidden** since 2026-12-04 (looks like real Bluetooth off) |
 
 Tried: Windows' hidden-adapter flag (NCF_HIDDEN, `tools/test-hide-adapter.ps1`). It only hides the adapter from

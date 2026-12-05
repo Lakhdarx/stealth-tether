@@ -2,8 +2,8 @@
 
 | Date | Decision | Why |
 |---|---|---|
-| 2026-12-03 | Use airplane mode + Bluetooth re-enabled, instead of faking the network icon | Windows allows Bluetooth on during airplane mode, and the taskbar then shows the airplane icon |
-| 2026-12-03 | Taskbar part needs no work | User tested: airplane icon shows even while connected over Bluetooth |
+| 2026-12-03 | ~~Use airplane mode + Bluetooth re-enabled, instead of faking the network icon~~ (dropped 2026-12-05) | Windows allows Bluetooth on during airplane mode, and the taskbar then shows the airplane icon |
+| 2026-12-03 | ~~Taskbar part needs no work~~ (then hidden by `*NdisDeviceType`, see below) | User tested: airplane icon shows even while connected over Bluetooth |
 | 2026-12-03 | Bluetooth tile must look **OFF** (not hidden) | User's choice |
 | 2026-12-03 | Connecting must be one click, no Settings | User's choice. Desktop shortcut first, tray app later |
 | 2026-12-03 | Everything must be reversible, ideally one on/off switch | User's choice |
@@ -17,7 +17,7 @@
 | 2026-12-03 (night) | Windhawk NOT installed overnight | Downloading/installing software needs the user's OK. The app has a hook for it; it's skipped until installed |
 
 | 2026-12-03 | Install Windhawk (with the user's OK) for the tile disguise | Windows has no setting to restyle Quick Settings |
-| 2026-12-03 | Hide the Bluetooth network with `*NdisDeviceType = 1` during Stealth ON | Only way found to make the taskbar tooltip show just "Airplane mode" |
+| 2026-12-03 | Hide the Bluetooth network with `*NdisDeviceType = 1` during Stealth ON | Only way found to make the taskbar tooltip show no connection |
 | 2026-12-04 | Ship our own copy of the Notification Center Styler with a `[has:]` matcher | The ">" and label of the tile can only be found through their parent slot; matching by position breaks on PCs with other tiles |
 | 2026-12-04 | No position-based tile rules at all | A wrong position would disguise and freeze a different tile |
 | 2026-12-04 | Open source (GPL-3.0), private GitHub repo for now | The embedded mod is GPL-3.0; the user wants change tracking |
