@@ -30,6 +30,8 @@ function Get-Config {
     PhoneAddress  = $null
     StealthOn     = $false
     AutoReconnect = $true
+    SilentMode    = $false   # while Stealth is ON: no tray icon, no popups (Ctrl+Alt+Shift+S shows the icon)
+    SilentTipShown = $false  # the one-time "how to get the icon back" message was shown
     Saved         = $null    # state before Stealth ON, restored by Stealth OFF
   }
   if (Test-Path $script:ConfigPath) {
@@ -135,8 +137,9 @@ function Start-DisguiseSetup([switch]$Remove, [switch]$AlsoWindhawk) {
 #   Show-Step 'text'          = working on it (moving bar, stays up)
 #   Show-Step 'text' -Done    = finished (hides after 5 s)    -Fail = problem (red text, hides after 10 s)
 $script:Popup = $null
+$script:Silent = $false   # Silent mode active right now (Stealth ON + Silent mode ticked): no popups at all
 function Show-Step([string]$Text, [switch]$Done, [switch]$Fail) {
-  if (-not $script:Popup) { return }
+  if (-not $script:Popup -or $script:Silent) { return }
   $ms = if ($Fail) { 10000 } elseif ($Done) { 5000 } else { 0 }
   $script:Popup.ShowStatus($Text, -not ($Done -or $Fail), $ms, [bool]$Fail)
   if ($script:UiPump) { & $script:UiPump }
@@ -322,7 +325,12 @@ function New-DotIcon([System.Drawing.Color]$Color) {
 function Start-Tray {
   $mutexOk = $false
   $script:Mutex = New-Object System.Threading.Mutex($true, 'Local\StealthTetherTray', [ref]$mutexOk)
-  if (-not $mutexOk) { Write-Log 'Tray already running; exiting.'; return }
+  if (-not $mutexOk) {
+    # opened again (Desktop / Start menu shortcut): ask the running tray to show its icon (Silent mode way back in)
+    $sig = try { [StealthTether.TrayHotkey]::SignalRunningTray() } catch { $false }
+    Write-Log "Tray already running; $(if ($sig) { 'asked it to show its icon' } else { 'exiting' })."
+    return
+  }
 
   [System.Windows.Forms.Application]::EnableVisualStyles()
   # Safety net: an error that escapes a menu/timer handler would show .NET's "Unhandled exception" dialog
@@ -341,7 +349,12 @@ function Start-Tray {
   }
   $ni = New-Object System.Windows.Forms.NotifyIcon
   $script:Tray = $ni
-  $ni.Visible = $true
+  # Silent mode: started (e.g. at sign-in) while Stealth is ON in Silent mode = stay hidden from the first moment
+  $c0 = Get-Config
+  $script:Silent = [bool]($c0.SilentMode -and $c0.StealthOn)
+  $script:Peek = $false   # icon shown for now by the shortcut while Silent (popups stay off)
+  $ni.Visible = -not $script:Silent
+  if ($script:Silent) { Write-Log 'Silent mode: started hidden (Stealth is ON)' }
 
   $menu = New-Object System.Windows.Forms.ContextMenuStrip
   $miOn   = $menu.Items.Add('Stealth ON')
@@ -351,7 +364,8 @@ function Start-Tray {
   $miPhone = $menu.Items.Add('Choose phone...')
   $miAuto  = New-Object System.Windows.Forms.ToolStripMenuItem 'Auto-reconnect'
   $miStart = New-Object System.Windows.Forms.ToolStripMenuItem 'Start with Windows'
-  [void]$menu.Items.Add($miAuto); [void]$menu.Items.Add($miStart)
+  $miSilent = New-Object System.Windows.Forms.ToolStripMenuItem 'Silent mode (no popups)'
+  [void]$menu.Items.Add($miAuto); [void]$menu.Items.Add($miStart); [void]$menu.Items.Add($miSilent)
   $miDisg  = $menu.Items.Add('Set up tile disguise...')
   $miLog   = $menu.Items.Add('Open log')
   [void]$menu.Items.Add('-')
@@ -396,6 +410,11 @@ function Start-Tray {
     $miOn.Enabled = -not $cfg.StealthOn
     $miOff.Enabled = [bool]$cfg.StealthOn
     $miRecon.Enabled = [bool]$cfg.StealthOn
+    $miSilent.Checked = [bool]$cfg.SilentMode
+    # Silent mode only applies while Stealth is ON (e.g. turned OFF from the command line: show the icon again)
+    if ($script:Silent -and -not ($cfg.StealthOn -and $cfg.SilentMode)) { $script:Silent = $false; $script:Peek = $false }
+    $show = (-not $script:Silent) -or $script:Peek
+    if ($ni.Visible -ne $show) { $ni.Visible = $show }
     if ($script:Busy) { $ni.Icon = $script:Icons.Working; $ni.Text = 'Stealth Tether: working...'; return }
     if (-not $cfg.StealthOn) { $ni.Icon = $script:Icons.Off; $ni.Text = 'Stealth Tether: OFF'; return }
     $pan = Get-PanStatus
@@ -405,6 +424,7 @@ function Start-Tray {
     if ($pan.Up -and $script:NetOk) { $ni.Icon = $script:Icons.On; $ni.Text = "Stealth Tether: ON ($($cfg.PhoneName))" }
     elseif ($script:ReconnectFails -gt 0) { $ni.Icon = $script:Icons.Error; $ni.Text = "Stealth Tether: ON, can't reach phone (retrying)" }
     else { $ni.Icon = $script:Icons.Error; $ni.Text = 'Stealth Tether: ON, phone link down' }
+    if ($script:Silent) { $ni.Text = ($ni.Text + ' | silent').Substring(0, [Math]::Min(63, $ni.Text.Length + 9)) }   # tooltip max 63 chars
   }
 
   # status popup instead of Windows notifications (those stay in the notification history = a giveaway)
@@ -417,8 +437,10 @@ function Start-Tray {
     param([scriptblock]$Work, [string]$Label)
     if ($script:Busy) { Show-Step 'Still working on the last step... please wait.'; return }
     $script:Busy = $true; & $refresh; [System.Windows.Forms.Application]::DoEvents()
+    $script:LastActionOk = $false
     try {
       $msg = & $Work
+      $script:LastActionOk = $true
       if ($msg) { Show-Step "$msg" -Done }
     } catch {
       Write-Log "$Label failed: $($_.Exception.Message)"
@@ -434,6 +456,33 @@ function Start-Tray {
     try { & $Work } catch { Write-Log "$Label failed: $($_.Exception.Message)"; Show-Step "$Label didn't work: $($_.Exception.Message)" -Fail }
   }
 
+  # Silent mode starts: one short popup (or, the very first time, a message saying how to get the icon back), then
+  # the icon disappears and every popup stops until Stealth OFF or Silent mode is unticked.
+  $goSilent = {
+    param([int]$DelayMs)
+    if ($DelayMs) { Wait-Ui $DelayMs }   # let the Stealth ON result be read first
+    $c = Get-Config
+    if (-not ($c.StealthOn -and $c.SilentMode) -or $script:Silent) { return }   # changed meanwhile
+    $how = if ($script:Hotkey -and $script:Hotkey.Registered) { 'Press Ctrl+Alt+Shift+S (or open Stealth Tether again)' }
+           else { 'Open Stealth Tether again (Desktop or Start menu)' }
+    if (-not $c.SilentTipShown) {
+      [void][System.Windows.Forms.MessageBox]::Show(
+        "Silent mode is on: the tray icon and all popups are hidden while Stealth is ON. Auto-reconnect keeps working.`n`n" +
+        "To get the icon back: $($how.ToLower()). Press the shortcut again to hide it.`n`n" +
+        "Popups come back when you turn Stealth OFF or untick Silent mode.", 'Stealth Tether', 'OK', 'Information')
+      $c.SilentTipShown = $true; Save-Config $c
+    } else {
+      $script:Popup.ShowStatus("Silent mode on: hiding the icon and popups. $how to bring the icon back.", $false, 3000, $false)
+      Wait-Ui 3000
+      $c = Get-Config
+      if (-not ($c.StealthOn -and $c.SilentMode)) { return }
+    }
+    $script:Popup.Hide()
+    $script:Silent = $true; $script:Peek = $false
+    Write-Log 'Silent mode: icon and popups hidden'
+    & $refresh
+  }
+
   $doOn  = { & $runAction { $p = (Get-Config).PhoneName
       try { $ok = Enable-Stealth }
       catch {
@@ -444,8 +493,13 @@ function Start-Tray {
         throw
       }
       if ($ok) { "Stealth ON. You're online through $p." }
-      else { throw "connected to $p, but no internet came through yet. Check mobile data on the phone; the app keeps trying." } } 'Stealth ON' }
-  $doOff = { & $runAction { Disable-Stealth; 'Stealth OFF. Everything is back to normal.' } 'Stealth OFF' }
+      else { throw "connected to $p, but no internet came through yet. Check mobile data on the phone; the app keeps trying." } } 'Stealth ON'
+    # Silent mode: after the result popup (a red one gets more time to be read; auto-reconnect keeps trying quietly)
+    $c = Get-Config
+    if ($c.SilentMode -and $c.StealthOn) { & $goSilent $(if ($script:LastActionOk) { 2500 } else { 8000 }) } }
+  # Silent mode is only for Stealth ON: Stealth OFF shows its popups and the icon again
+  $doOff = { $script:Silent = $false; $script:Peek = $false
+    & $runAction { Disable-Stealth; 'Stealth OFF. Everything is back to normal.' } 'Stealth OFF' }
 
   $miOn.add_Click($doOn)
   $miOff.add_Click($doOff)
@@ -460,6 +514,14 @@ function Start-Tray {
       "Connected to $($c.PhoneName)." } 'Reconnect' })
   $miPhone.add_Click({ & $runAction { $p = Resolve-Phone -ForcePick; if ($p) { "Phone: $($p.Name)" } } 'Choose phone' })
   $miAuto.add_Click({ & $safe { $c = Get-Config; $c.AutoReconnect = -not [bool]$c.AutoReconnect; Save-Config $c; & $refresh } 'Auto-reconnect' })
+  $miSilent.add_Click({ & $safe {
+    $c = Get-Config; $c.SilentMode = -not [bool]$c.SilentMode; Save-Config $c
+    Write-Log "Silent mode: $(if ($c.SilentMode) {'on'} else {'off'})"
+    if (-not $c.SilentMode) {
+      $script:Silent = $false; $script:Peek = $false; & $refresh
+      Show-Step 'Silent mode off: the icon and popups are back.' -Done
+    } elseif ($c.StealthOn) { & $refresh; & $goSilent 0 }
+    else { & $refresh; Show-Step 'Silent mode is on: it starts after the next Stealth ON.' -Done } } 'Silent mode' })
   $miStart.add_Click({ & $safe {
     if (-not (Test-Path $script:InstalledScript)) { Install-App $script:EntryScript }
     Set-StartWithWindows (-not (Get-StartWithWindows)); & $refresh } 'Start with Windows' })
@@ -482,6 +544,7 @@ function Start-Tray {
       "Smart App Control is not touched. Your phone stays paired.",
       'Stealth Tether', 'YesNo', 'Question')
     if ($a -ne 'Yes') { return }
+    $script:Silent = $false; $script:Peek = $false   # the uninstall's own popups must show
     $alsoWh = $false
     if (Test-Path "$script:WhDir\windhawk.exe") {
       $others = @(try { Get-OtherWindhawkMods } catch { Write-Log "Reading Windhawk mods failed: $_" })
@@ -499,7 +562,40 @@ function Start-Tray {
       Wait-Ui 4000   # let the popup be read
       $ni.Visible = $false; [System.Windows.Forms.Application]::Exit()
     } })
-  $miExit.add_Click({ $ni.Visible = $false; [System.Windows.Forms.Application]::Exit() })
+  # Exit quits the whole app, so auto-reconnect stops too (the phone link stays, but nothing repairs it). While
+  # Stealth is ON, offer Silent mode instead: it hides the icon and popups but keeps reconnecting.
+  $miExit.add_Click({
+    if ((Get-Config).StealthOn) {
+      $q = if ($script:Silent) {
+        "Stealth is ON in Silent mode. Quitting stops auto-reconnect: the phone stays connected for now, but nothing reconnects it if the link drops.`n`n" +
+        "Yes = just hide the icon again (keep Silent mode)`nNo = quit anyway`nCancel = stay"
+      } else {
+        "Stealth is ON. Quitting stops auto-reconnect: the phone stays connected for now, but nothing reconnects it if the link drops.`n`n" +
+        "Yes = use Silent mode instead (hides the icon and popups, keeps reconnecting)`nNo = quit anyway`nCancel = stay"
+      }
+      $a = [System.Windows.Forms.MessageBox]::Show($q, 'Stealth Tether', 'YesNoCancel', 'Question')
+      if ($a -eq 'Cancel') { return }
+      if ($a -eq 'Yes') {
+        & $safe {
+          if ($script:Silent) { $script:Peek = $false; & $refresh; Write-Log 'Silent mode: icon hidden (from Exit)' }
+          else { $c = Get-Config; $c.SilentMode = $true; Save-Config $c; Write-Log 'Silent mode: on (from Exit)'; & $refresh; & $goSilent 0 }
+        } 'Silent mode'
+        return
+      }
+    }
+    $ni.Visible = $false; [System.Windows.Forms.Application]::Exit() })
+
+  # Silent mode way back in: Ctrl+Alt+Shift+S shows/hides the icon; opening the app again shows it
+  $script:Hotkey = $null
+  try {
+    $script:Hotkey = New-Object StealthTether.TrayHotkey
+    if (-not $script:Hotkey.Registered) { Write-Log "Shortcut Ctrl+Alt+Shift+S not available (error $($script:Hotkey.RegisterError), probably used by another app); opening Stealth Tether again still shows the icon" }
+    $script:Hotkey.add_Pressed({ & $safe {
+      if ($script:Silent) { $script:Peek = -not $script:Peek; Write-Log "Silent mode: icon $(if ($script:Peek) {'shown'} else {'hidden'}) (shortcut)"; & $refresh } } 'Shortcut' })
+    $script:Hotkey.add_ShowRequested({ & $safe {
+      if ($script:Silent) { $script:Peek = $true; Write-Log 'Silent mode: icon shown (app opened again)'; & $refresh }
+      else { Show-Step 'Stealth Tether is already running: its icon is near the clock (maybe under the ^ arrow).' -Done } } 'Show icon' })
+  } catch { Write-Log "Shortcut setup failed: $_" }
 
   # left click = toggle
   $ni.add_MouseClick({ param($s, $e)
@@ -568,6 +664,7 @@ function Start-Tray {
   Write-Log "Tray started (v$Version)"
   [System.Windows.Forms.Application]::Run()
   $timer.Stop(); $ni.Dispose()
+  if ($script:Hotkey) { $script:Hotkey.Dispose() }
   $script:Mutex.ReleaseMutex()
   Write-Log 'Tray exited'
 }

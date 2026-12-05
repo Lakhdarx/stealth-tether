@@ -45,6 +45,11 @@ shows that (honestly) as usual.
   20 s, 1, 2, 4 min, then every 5 min). If Bluetooth gets switched off it switches it back on. Only the second
   failure shows a message; after that it keeps trying quietly (red icon), so a phone with tethering off doesn't
   cause a popup every minute.
+- **Silent mode (no popups)** (optional): while Stealth is ON, no tray icon and no popups at all; auto-reconnect
+  keeps working quietly. Stealth ON still shows its usual popups, then a short "Silent mode on" note, then everything
+  disappears. **Ctrl + Alt + Shift + S** shows the icon again (press again to hide it), and so does opening Stealth
+  Tether again from the Desktop or Start menu. With Start with Windows, the app starts already hidden after a
+  restart. Popups come back with Stealth OFF or when you untick Silent mode.
 - **Remembers and restores** Wi-Fi, Bluetooth, the Bluetooth tray icon and the phone link exactly as they were.
 - **Portable**: one PowerShell file, nothing to compile on the target PC; no unsigned .exe, so Smart App Control
   (which stays ON) doesn't block it.
@@ -73,10 +78,11 @@ shows that (honestly) as usual.
 | Choose phone... | pick another paired phone |
 | Auto-reconnect | reconnect by itself when the phone link drops |
 | Start with Windows | start the tray icon at sign-in |
+| Silent mode (no popups) | hide the icon and every popup while Stealth is ON (see Features) |
 | Set up / Update tile disguise... | one-time admin setup of the disguise |
 | Open log | `%APPDATA%\StealthTether\log.txt` |
 | Uninstall / clean up... | turns Stealth OFF, removes everything (one prompt), optionally Windhawk too |
-| Exit | closes **only the tray icon**. Stealth stays as it is (ON stays ON, the phone stays connected, the disguise stays), but nothing watches the link any more (no auto-reconnect, no popups). Start the app again and it carries on. Turn Stealth OFF first if you want everything back to normal |
+| Exit | quits the app. Stealth stays as it is (ON stays ON, the phone stays connected, the disguise stays), but nothing watches the link any more (no auto-reconnect). While Stealth is ON it asks first and offers Silent mode instead. Start the app again and it carries on. Turn Stealth OFF first if you want everything back to normal |
 
 Command line: `powershell -ExecutionPolicy Bypass -File StealthTether.ps1 [tray|on|off|status|phones|install|uninstall]`
 

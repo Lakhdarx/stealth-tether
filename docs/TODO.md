@@ -38,3 +38,5 @@
 - [ ] Hardware and connection properties: the **Copy** button still copies the Bluetooth adapter's details. User: fine as is.
 - [ ] Elevated runs compile the C# parts with Add-Type, which uses the user's TEMP folder. Low risk (short window),
   but the elevated tasks could load precompiled types instead.
+- [ ] **Silent mode** (built 2026-12-05): test with the user: Stealth ON with Silent mode, the shortcut, opening the
+  app again, Exit question, untick, and Start with Windows after a reboot (starts hidden).
