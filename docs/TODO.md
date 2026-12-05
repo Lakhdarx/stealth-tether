@@ -12,7 +12,10 @@
   network does the job). Airplane mode was only there to hide the connection, so Stealth might not need it at all.
   Check: Wi-Fi tile/icon, tooltip, Settings pages, what happens when Wi-Fi is on.
 - [ ] **Task Manager** (postponed 2026-12-04): Performance tab shows "Bluetooth PAN" with the IP address during
-  Stealth. Not disguised yet.
+  Stealth. Not disguised yet. Probe 2026-12-05: the styler mod does load into Taskmgr.exe (XAML islands), but the
+  tree dump finds no root there (`Window::Current()` is null in islands). An island-root dump is parked in
+  `dev\taskmgr-island-dump.patch` (build 101949 was still blocked by Smart App Control at 01:35). Next: wait for the
+  verdict / a new build, run `tools\test-settings-live.ps1 -ExtraInclude Taskmgr.exe` (one UAC), open Task Manager.
 - [ ] **Control Panel > Network Connections** (postponed 2026-12-04): still lists "Bluetooth Network Connection -
   Connected to <phone>". Low priority (rarely opened).
 - [x] ~~Bluetooth tile position on other PCs~~: solved 2026-12-04, the tile is found by name, no position rules.

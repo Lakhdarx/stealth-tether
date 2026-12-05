@@ -6,7 +6,7 @@
 #   - then loops: test-results\live-apply.flag = re-read the rules and re-apply (also logs a new tree dump);
 #     test-results\live-undo.flag (or 45 min) = put everything back (mod build, logging, Include, styles)
 # Test tool only: the rules file is user-writable, so this session is temporary and ends by itself.
-param([Parameter(Mandatory)][string]$Dll, [string]$Rules, [string]$Out)
+param([Parameter(Mandatory)][string]$Dll, [string]$Rules, [string]$Out, [string]$ExtraInclude)   # e.g. -ExtraInclude Taskmgr.exe (probe another app)
 $ErrorActionPreference = 'Stop'
 # (defaults here: with a Mandatory parameter, $PSScriptRoot was empty in the param block defaults)
 $root = Split-Path $PSScriptRoot -Parent
@@ -68,7 +68,7 @@ try {
   Set-ItemProperty $mk -Name LibraryFileName -Value $name -Type String
   Set-ItemProperty $mk -Name Version -Value $ver -Type String
   Set-ItemProperty $mk -Name LoggingEnabled -Value 1 -Type DWord
-  Set-ItemProperty $mk -Name Include -Value $origInclude -Type String
+  Set-ItemProperty $mk -Name Include -Value ($origInclude + $(if ($ExtraInclude) { "|$ExtraInclude" })) -Type String
   Set-Dump 1
   Write-Out "applied $(Add-TestStyles) test rules"
   Update-Mod -Reload -RestartSettings
