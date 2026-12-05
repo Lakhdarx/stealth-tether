@@ -87,7 +87,9 @@ Real tray, clicks on the tray icon, screenshots of the clock area, log checked a
 | Settings > Taskbar > Other system tray icons | listed only as "Windows PowerShell" (no app name). Not a giveaway |
 | Shortcut Ctrl+Alt+Shift+S show/hide, Exit > Hide the icon, ticking Silent mode (first-time message) | tested by the user 15:42-15:44 (log). PASS |
 | Failed Stealth ON in Silent mode (tethering off on the phone, 15:59) | normal popups, 3 tries, red "Couldn't connect..." shown 8 s, then "Silent mode on", then hidden. Background retries failed with no popup (the red "Can't reach" one is silenced too). Tethering back on: reconnected by itself at the next retry (16:08, the wait between retries had grown to 4 min), no popup. PASS |
-| Not tested | Exit > Quit anyway / Cancel, unticking Silent mode, a real reboot |
+| With the user (16:11-16:16) | Exit > Cancel, unticking and re-ticking Silent mode, Exit > Quit anyway: PASS. Then the Desktop shortcut started the app hidden (log 16:15:34, ready 16:15:41) but the shortcut keys seemed not to bring the icon back; a second double-click did. Likely pressed before the app was ready (it takes up to ~10 s to start, nothing shows meanwhile) |
+| Change (v2026.12.05.1620) | user's call: Exit now turns Stealth OFF first (asks "Turn off and exit" / Cancel), then closes. The "Hide the icon / Quit anyway" window is gone; Silent mode covers that |
+| Not tested | the new Exit, a real reboot |
 
 ## Not covered yet (needs the user)
 - Uninstall / clean up end to end (Windows prompts), and uninstall that also removes Windhawk.

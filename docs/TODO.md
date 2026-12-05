@@ -38,9 +38,8 @@
 - [ ] Hardware and connection properties: the **Copy** button still copies the Bluetooth adapter's details. User: fine as is.
 - [ ] Elevated runs compile the C# parts with Add-Type, which uses the user's TEMP folder. Low risk (short window),
   but the elevated tasks could load precompiled types instead.
-- [ ] **Silent mode** (built and tested 2026-12-05, docs/TEST-REPORT.md): still to try with the user: Exit > Quit
-  anyway / Cancel, unticking Silent mode, a real reboot with
-  Start with Windows.
+- [ ] **Silent mode** (built and tested 2026-12-05, docs/TEST-REPORT.md): user tested Exit > Cancel and unticking
+  Silent mode. Still to try: the new Exit (turns Stealth OFF, then closes) and a real reboot with Start with Windows.
 - [ ] **Discuss: auto-reconnect cooldowns** (user, 2026-12-05, discuss later, don't change yet). Today 30 s after a drop,
   then 20 s, 1, 2, 4 min, then every 5 min (`Get-ReconnectWait`). In the Silent mode test, tethering came back on but
   the reconnect waited ~4 min for the next retry.
