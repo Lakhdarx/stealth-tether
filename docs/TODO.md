@@ -41,3 +41,6 @@
 - [ ] **Silent mode** (built and tested 2026-12-05, docs/TEST-REPORT.md): still to try with the user: Exit > Quit
   anyway / Cancel, unticking Silent mode, a real reboot with
   Start with Windows.
+- [ ] **Discuss: auto-reconnect cooldowns** (user, 2026-12-05, discuss later, don't change yet). Today 30 s after a drop,
+  then 20 s, 1, 2, 4 min, then every 5 min (`Get-ReconnectWait`). In the Silent mode test, tethering came back on but
+  the reconnect waited ~4 min for the next retry.
