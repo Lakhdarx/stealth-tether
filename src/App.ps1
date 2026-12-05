@@ -102,6 +102,29 @@ function Show-PhonePicker($phones) {
   return $null
 }
 
+# Exit while Stealth is ON: a small window with plainly named buttons (a MessageBox only has Yes/No/Cancel).
+# Returns 'Hide', 'Quit' or 'Cancel'.
+function Show-ExitChoice([bool]$Silent) {
+  $f = New-Object System.Windows.Forms.Form
+  $f.Text = 'Stealth Tether'; $f.Width = 440; $f.Height = 220
+  $f.StartPosition = 'CenterScreen'; $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false; $f.MinimizeBox = $false
+  $f.TopMost = $true; $f.ShowInTaskbar = $false
+  $lbl = New-Object System.Windows.Forms.Label
+  $lbl.Left = 14; $lbl.Top = 12; $lbl.Width = 400; $lbl.Height = 110
+  $lbl.Text = "Stealth is still ON.`n`n" +
+    "If you quit, the phone stays connected, but nothing will reconnect it if the connection drops.`n`n" +
+    $(if ($Silent) { 'To keep everything running, just hide the icon again.' }
+      else { 'To keep everything running without the icon, hide it instead (Silent mode: no icon, no popups).' })
+  $hide = New-Object System.Windows.Forms.Button
+  $hide.Text = 'Hide the icon'; $hide.Left = 14; $hide.Top = 135; $hide.Width = 130; $hide.Height = 30; $hide.DialogResult = 'Yes'
+  $quit = New-Object System.Windows.Forms.Button
+  $quit.Text = 'Quit anyway'; $quit.Left = 194; $quit.Top = 135; $quit.Width = 110; $quit.Height = 30; $quit.DialogResult = 'No'
+  $cancel = New-Object System.Windows.Forms.Button
+  $cancel.Text = 'Cancel'; $cancel.Left = 312; $cancel.Top = 135; $cancel.Width = 100; $cancel.Height = 30; $cancel.DialogResult = 'Cancel'
+  $f.Controls.AddRange(@($lbl, $hide, $quit, $cancel)); $f.AcceptButton = $hide; $f.CancelButton = $cancel
+  switch ($f.ShowDialog()) { 'Yes' { 'Hide' } 'No' { 'Quit' } default { 'Cancel' } }
+}
+
 # ---------------- Bluetooth icon near the clock ----------------
 # HKCU\Control Panel\Bluetooth "Notification Area Icon" (1 = show, 0 = hide).
 function Get-BtTrayIcon {
@@ -566,16 +589,9 @@ function Start-Tray {
   # Stealth is ON, offer Silent mode instead: it hides the icon and popups but keeps reconnecting.
   $miExit.add_Click({
     if ((Get-Config).StealthOn) {
-      $q = if ($script:Silent) {
-        "Stealth is ON in Silent mode. Quitting stops auto-reconnect: the phone stays connected for now, but nothing reconnects it if the link drops.`n`n" +
-        "Yes = just hide the icon again (keep Silent mode)`nNo = quit anyway`nCancel = stay"
-      } else {
-        "Stealth is ON. Quitting stops auto-reconnect: the phone stays connected for now, but nothing reconnects it if the link drops.`n`n" +
-        "Yes = use Silent mode instead (hides the icon and popups, keeps reconnecting)`nNo = quit anyway`nCancel = stay"
-      }
-      $a = [System.Windows.Forms.MessageBox]::Show($q, 'Stealth Tether', 'YesNoCancel', 'Question')
+      $a = Show-ExitChoice $script:Silent
       if ($a -eq 'Cancel') { return }
-      if ($a -eq 'Yes') {
+      if ($a -eq 'Hide') {
         & $safe {
           if ($script:Silent) { $script:Peek = $false; & $refresh; Write-Log 'Silent mode: icon hidden (from Exit)' }
           else { $c = Get-Config; $c.SilentMode = $true; Save-Config $c; Write-Log 'Silent mode: on (from Exit)'; & $refresh; & $goSilent 0 }
