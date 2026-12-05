@@ -71,6 +71,23 @@ The PC stayed on Wi-Fi the whole time; "internet through the phone" was checked 
   plain message, auto-reconnect connected 23 s later (as designed). PASS
 - User check: Windows looks fully offline (taskbar, Quick Settings, Settings). PASS
 
+## 2026-12-05 15:46-15:56, Silent mode (v2026.12.05.1542)
+Real tray, clicks on the tray icon, screenshots of the clock area, log checked after each step.
+| Case | Result |
+|---|---|
+| App opened again while running, not silent (Stealth OFF) | popup "already running: its icon is near the clock". PASS |
+| Stealth ON with Silent mode ticked (tray click) | popups "Switching on Bluetooth...", "Connecting...", "Connected. Waiting for the internet...", green icon + "Stealth ON. You're online", then "Silent mode on: hiding the icon and popups. Press Ctrl+Alt+Shift+S...", then icon and popups gone (6 s after connecting). PASS |
+| Phone link dropped while silent | no popup, reconnected by itself in 12 s. PASS |
+| Bluetooth radio switched off while silent | no popup, Bluetooth switched back on, link back in 33 s. PASS |
+| App opened again while silent | icon back (green), tooltip "Stealth Tether: ON (<phone>) \| silent", no popup. PASS |
+| Link dropped while the icon is showing (silent) | icon red then green, still no popups. PASS |
+| Left-click the shown icon | Stealth OFF with its popups, grey icon stays. PASS |
+| App restarted while Stealth ON + silent (same launch as Start with Windows) | started hidden, no icon flash; reconnected a dropped link in 14 s with no popup. PASS |
+| Stealth OFF from the command line while silent | icon came back by itself (grey). PASS |
+| Settings > Taskbar > Other system tray icons | listed only as "Windows PowerShell" (no app name). Not a giveaway |
+| Shortcut Ctrl+Alt+Shift+S show/hide, Exit > Hide the icon, ticking Silent mode (first-time message) | tested by the user 15:42-15:44 (log). PASS |
+| Not tested | Exit > Quit anyway / Cancel, unticking Silent mode, a failed Stealth ON in Silent mode (needs tethering off on the phone), a real reboot |
+
 ## Not covered yet (needs the user)
 - Uninstall / clean up end to end (Windows prompts), and uninstall that also removes Windhawk.
 - Fresh-PC first run; Start with Windows after a reboot.
