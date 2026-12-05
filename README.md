@@ -6,9 +6,8 @@ One click in the tray and:
 
 | | Really | Looks like |
 |---|---|---|
-| Airplane mode | ON | ON (airplane icon in the taskbar) |
 | Bluetooth | ON, connected to your phone | **OFF** (grey tile in Quick Settings, label "Bluetooth") |
-| Internet | working, through the phone | taskbar tooltip shows only "Airplane mode" |
+| Internet | working, through the phone | offline: "No internet access" in the taskbar |
 
 Another click puts everything back the way it was.
 
@@ -18,10 +17,10 @@ Another click puts everything back the way it was.
 - **One-click tray app**: left-click toggles Stealth ON/OFF; the icon color shows the state
   (grey = off, green = on + internet OK, yellow = working, red = on but phone link down).
 - **Finds your phone automatically**: any paired phone that can share internet (Bluetooth NAP).
-- **Remembers and restores** airplane mode, Wi-Fi and Bluetooth exactly as they were.
+- **Remembers and restores** Wi-Fi and Bluetooth exactly as they were.
 - **Auto-reconnect** if the phone link drops (optional).
 - **Hides the giveaways** while Stealth is ON:
-  - the Bluetooth network from Windows' network list (so the tooltip says only "Airplane mode")
+  - the Bluetooth network from Windows' network list (so the taskbar shows no connection)
   - the Bluetooth icon near the clock
   - the Bluetooth Quick Settings tile: it looks switched off, its label says "Bluetooth", and the tile and its
     ">" ignore clicks, so you can't cut your own internet by accident. Works wherever the tile is, on any page.
@@ -55,8 +54,8 @@ Open log · Uninstall / clean up... · Exit
 Command line: `powershell -ExecutionPolicy Bypass -File StealthTether.ps1 [tray|on|off|status|phones|install|uninstall]`
 
 ## How it works (short)
-- **Radios**: airplane mode through Windows' internal radio manager (COM), Wi-Fi/Bluetooth through WinRT.
-  Windows keeps Bluetooth usable in airplane mode, which is the whole trick.
+- **Radios**: Wi-Fi/Bluetooth through WinRT. Airplane mode is not touched (since 2026-12-05): hiding the Bluetooth
+  network is enough for Windows to look offline. Wi-Fi is left as you had it.
 - **Connecting**: the phone's "Connect using > Access point" command from the classic Devices and Printers folder,
   invoked from code (no Settings window).
 - **Network list**: during Stealth ON the Bluetooth network adapter is marked as an "endpoint device"

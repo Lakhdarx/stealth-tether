@@ -19,7 +19,7 @@ Or from a terminal: `powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA
 | Shortcuts | Desktop + Start menu "Stealth Tether.lnk" | Delete them |
 | Start with Windows (only if ticked) | Startup folder "Stealth Tether.lnk" (`shell:startup`) | Delete it, or untick in the menu |
 | Settings + log | `%APPDATA%\StealthTether\` (config.json, log.txt) | Delete the folder |
-| Airplane mode / Wi-Fi / Bluetooth during Stealth ON | Windows radio settings | Stealth OFF restores what was saved; or use Quick Settings |
+| Wi-Fi / Bluetooth during Stealth ON | Windows radio settings | Stealth OFF restores what was saved; or use Quick Settings |
 | Phone connection | Bluetooth PAN | Stealth OFF disconnects it if it wasn't connected before |
 | Bluetooth tray icon hidden during Stealth ON | `HKCU\Control Panel\Bluetooth` value `Notification Area Icon` (1 = show) | Stealth OFF restores it; or Settings > Bluetooth & devices > Devices > "Show Bluetooth icon in the notification area" |
 | Windhawk app (if the app installed it) | `C:\Program Files\Windhawk`, `C:\ProgramData\Windhawk`, `HKLM\SOFTWARE\Windhawk` | Uninstall (answer Yes to "Also uninstall Windhawk?"), or Settings > Apps > Windhawk > Uninstall |

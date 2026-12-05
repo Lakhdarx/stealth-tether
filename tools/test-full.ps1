@@ -48,6 +48,7 @@ try {
     'snap' { $null = Write-Snap 'SNAP' }
     { $_ -in 'off', 'off-again' } {
       $before = Get-Config
+      $pre0 = Get-Snap
       Log "=== $Step (saved: $(if ($before.Saved) { $before.Saved | ConvertTo-Json -Compress } else { 'null' })) ==="
       Disable-Stealth; Protect-WiFi; Start-Sleep 3
       $s = Write-Snap ("after OFF ({0:N0} s)" -f ((Get-Date) - $t).TotalSeconds)
@@ -57,7 +58,8 @@ try {
       Check 'Settings app not running' (-not (Get-Process SystemSettings -ErrorAction SilentlyContinue))
       if ($before.Saved) {
         $sv = $before.Saved
-        Check "airplane restored ($($sv.Airplane))" ($s.Airplane -eq [bool]$sv.Airplane)
+        if ($sv.PSObject.Properties['Airplane']) { Check "airplane restored ($($sv.Airplane))" ($s.Airplane -eq [bool]$sv.Airplane) }
+        else { Check 'airplane not touched' ($s.Airplane -eq $pre0.Airplane) }
         Check "Wi-Fi restored ($($sv.WiFi))" ($s.WiFi -eq $sv.WiFi)
         Check "Bluetooth restored ($($sv.Bluetooth))" ($s.Bluetooth -eq $sv.Bluetooth)
         Check "BT tray icon restored ($($sv.BtTrayIcon))" ($s.BtTrayIcon -eq [bool]$sv.BtTrayIcon)
@@ -70,7 +72,7 @@ try {
       $net = Enable-Stealth -NoUi; Protect-WiFi
       $s = Write-Snap ("after ON, returned internet=$net ({0:N0} s)" -f ((Get-Date) - $t).TotalSeconds)
       Check 'Enable-Stealth returned $true' ($net -eq $true)
-      Check 'airplane ON' $s.Airplane
+      Check 'airplane not touched' ($s.Airplane -eq $pre.Airplane)
       Check 'Bluetooth On' ($s.Bluetooth -eq 'On')
       Check 'phone link up' $s.PanUp
       Check 'internet through the phone' $s.PanInternet
@@ -81,7 +83,7 @@ try {
       if ($Step -eq 'on-again') { Check 'Saved state kept from first ON' ($s.Saved -eq ($before.Saved | ConvertTo-Json -Compress)) }
       else {
         $sv = (Get-Config).Saved
-        Check 'Saved state = state before ON' ($sv.Airplane -eq $pre.Airplane -and $sv.WiFi -eq $pre.WiFi -and $sv.Bluetooth -eq $pre.Bluetooth -and [bool]$sv.PanWasUp -eq $pre.PanUp -and [bool]$sv.BtTrayIcon -eq $pre.BtTrayIcon)
+        Check 'Saved state = state before ON' ($sv.WiFi -eq $pre.WiFi -and $sv.Bluetooth -eq $pre.Bluetooth -and [bool]$sv.PanWasUp -eq $pre.PanUp -and [bool]$sv.BtTrayIcon -eq $pre.BtTrayIcon)
       }
     }
     'prep-btoff' {   # normal PC: airplane off, Bluetooth off

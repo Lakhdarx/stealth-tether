@@ -17,6 +17,7 @@ Right after Bluetooth turns on, the phone needs ~20 s before "Access point" appe
 "Direct connection"), so Stealth ON keeps trying for up to 45 s.
 
 ## Airplane mode
+Not used by Stealth any more (2026-12-05); only Stealth OFF still uses it, to undo a state saved by an older version.
 Undocumented COM interface `IRadioManager` {DB3AFBFB-08E6-46C6-AA70-BF9A34C30AB7}, class `RadioManagementAPI`
 {581333F6-28DB-41BE-BC7A-FF201F12F3F6}. `SetSystemRadioState(0)` = airplane ON, `(1)` = OFF.
 Layout source: github.com/fafalone/RadioMan. Code: `src/Radios.cs`.

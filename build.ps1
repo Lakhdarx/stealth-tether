@@ -18,7 +18,7 @@ $sb = New-Object System.Text.StringBuilder
 [void]$sb.AppendLine(@"
 <#
   Stealth Tether v$Version
-  Internet through your phone's Bluetooth while Windows looks offline (airplane mode).
+  Internet through your phone's Bluetooth while Windows looks offline.
 
   First use on a PC:  right-click this file > Run with PowerShell   (installs itself + opens the tray icon)
   Command line:       powershell -ExecutionPolicy Bypass -File StealthTether.ps1 [tray|on|off|status|phones|install|uninstall]

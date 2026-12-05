@@ -21,6 +21,7 @@
 | 2026-12-04 | Ship our own copy of the Notification Center Styler with a `[has:]` matcher | The ">" and label of the tile can only be found through their parent slot; matching by position breaks on PCs with other tiles |
 | 2026-12-04 | No position-based tile rules at all | A wrong position would disguise and freeze a different tile |
 | 2026-12-04 | Open source (GPL-3.0), private GitHub repo for now | The embedded mod is GPL-3.0; the user wants change tracking |
+| 2026-12-05 | Stealth no longer switches airplane mode on | With the Bluetooth network hidden the taskbar already shows "No internet access"; Wi-Fi is left as the user had it |
 
 ## Answered questions
 - The "Access point" shell verb still exists on build 26300 (needs ~20 s after Bluetooth turns on).

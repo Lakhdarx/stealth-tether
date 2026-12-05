@@ -43,7 +43,7 @@ function Get-Config {
 
 function Save-Config($cfg) {
   # write a temp file, then swap it in: a crash or power cut mid-write can't leave a broken config.json
-  # (that would lose the saved state Stealth OFF needs to put airplane mode / Wi-Fi / Bluetooth back)
+  # (that would lose the saved state Stealth OFF needs to put Wi-Fi / Bluetooth back)
   $tmp = "$script:ConfigPath.tmp"
   $cfg | ConvertTo-Json -Depth 5 | Set-Content -Path $tmp -Encoding UTF8
   Move-Item $tmp $script:ConfigPath -Force
@@ -148,7 +148,6 @@ function Enable-Stealth([switch]$NoUi) {
   $cfg = Get-Config
   if (-not $cfg.StealthOn -or -not $cfg.Saved) {
     $cfg.Saved = [pscustomobject]@{
-      Airplane   = [bool](Get-AirplaneMode)
       WiFi       = Get-RadioState WiFi
       Bluetooth  = Get-RadioState Bluetooth
       PanWasUp   = [bool](Get-PanStatus).Up
@@ -161,7 +160,7 @@ function Enable-Stealth([switch]$NoUi) {
 
   Write-Log "Stealth ON with $($phone.Name)"
   Show-Step 'Turning Stealth ON... please wait, this takes up to a minute.'
-  if (-not (Get-AirplaneMode)) { Show-Step 'Switching on airplane mode...'; Set-AirplaneMode $true; Write-Log 'Airplane mode ON'; Wait-Ui 2000 }
+  # Airplane mode is not touched (since 2026-12-05): with the Bluetooth network hidden, Windows already looks offline
   if ((Get-RadioState Bluetooth) -ne 'On') { Show-Step 'Switching on Bluetooth...'; Set-RadioState Bluetooth $true; Write-Log 'Bluetooth ON'; Wait-Ui 3000 }
   if (Get-BtTrayIcon) { Set-BtTrayIcon $false; Write-Log 'Bluetooth tray icon hidden' }
   Show-Step 'Disguising Quick Settings and hiding the Bluetooth network... internet pauses for a moment.'
@@ -217,7 +216,8 @@ function Disable-Stealth {
     }
     Show-Step 'Restoring your settings...'
     if ([bool]$s.BtTrayIcon -ne (Get-BtTrayIcon)) { Set-BtTrayIcon ([bool]$s.BtTrayIcon) }
-    if (-not $s.Airplane -and (Get-AirplaneMode)) { Set-AirplaneMode $false; Write-Log 'Airplane mode OFF'; Wait-Ui 2000 }
+    # only saved states from older versions (which switched airplane mode on) have "Airplane"
+    if ($s.PSObject.Properties['Airplane'] -and -not $s.Airplane -and (Get-AirplaneMode)) { Set-AirplaneMode $false; Write-Log 'Airplane mode OFF'; Wait-Ui 2000 }
     foreach ($k in @('WiFi', 'Bluetooth')) {
       $want = "$($s.$k)"
       if ($want -in @('On', 'Off') -and (Get-RadioState $k) -ne $want) {
@@ -475,7 +475,7 @@ function Start-Tray {
     if ($script:Busy) { Show-Step 'Still working on the last step... please wait.'; return }
     $a = [System.Windows.Forms.MessageBox]::Show(
       "Uninstall Stealth Tether?`n`nThis will:`n" +
-      "  - turn Stealth OFF and put your settings back (airplane mode, Wi-Fi, Bluetooth)`n" +
+      "  - turn Stealth OFF and put your settings back (Wi-Fi, Bluetooth)`n" +
       "  - remove the Quick Settings disguise, the network hiding, the scheduled tasks`n" +
       "    and the protected copy in Program Files (one Windows prompt)`n" +
       "  - remove the shortcuts, Start with Windows, settings, log and the app itself`n`n" +
@@ -527,7 +527,7 @@ function Start-Tray {
             $script:Busy = $true
             try {
               if ((Get-RadioState Bluetooth) -ne 'On') {
-                # Bluetooth got switched off during Stealth (e.g. airplane mode toggled by hand): nothing can
+                # Bluetooth got switched off during Stealth (e.g. by hand, or airplane mode toggled): nothing can
                 # reconnect until it's back on (test 2026-12-04 20:49: it stayed down for good). Switch it on and
                 # connect on a later tick, once the phone has had time to see the PC again.
                 Set-RadioState Bluetooth $true
