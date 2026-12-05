@@ -82,7 +82,7 @@ shows that (honestly) as usual.
 | Set up / Update tile disguise... | one-time admin setup of the disguise |
 | Open log | `%APPDATA%\StealthTether\log.txt` |
 | Uninstall / clean up... | turns Stealth OFF, removes everything (one prompt), optionally Windhawk too |
-| Exit | quits the app. Stealth stays as it is (ON stays ON, the phone stays connected, the disguise stays), but nothing watches the link any more (no auto-reconnect). While Stealth is ON it asks first and offers Silent mode instead. Start the app again and it carries on. Turn Stealth OFF first if you want everything back to normal |
+| Exit | turns everything off and closes the app. While Stealth is ON it asks first ("Turn off and exit" / Cancel), then turns Stealth OFF (everything back to how it was) and closes. To keep Stealth running without the icon, use Silent mode instead |
 
 Command line: `powershell -ExecutionPolicy Bypass -File StealthTether.ps1 [tray|on|off|status|phones|install|uninstall]`
 

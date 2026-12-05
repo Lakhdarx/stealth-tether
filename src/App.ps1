@@ -102,27 +102,22 @@ function Show-PhonePicker($phones) {
   return $null
 }
 
-# Exit while Stealth is ON: a small window with plainly named buttons (a MessageBox only has Yes/No/Cancel).
-# Returns 'Hide', 'Quit' or 'Cancel'.
-function Show-ExitChoice([bool]$Silent) {
+# Exit while Stealth is ON: Exit turns Stealth OFF first, so ask (a misclick would cut the internet and show the
+# real state). Plainly named buttons; a MessageBox only has Yes/No. Returns $true = turn off and exit.
+function Show-ExitConfirm {
   $f = New-Object System.Windows.Forms.Form
-  $f.Text = 'Stealth Tether'; $f.Width = 440; $f.Height = 220
+  $f.Text = 'Stealth Tether'; $f.Width = 420; $f.Height = 190
   $f.StartPosition = 'CenterScreen'; $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false; $f.MinimizeBox = $false
   $f.TopMost = $true; $f.ShowInTaskbar = $false
   $lbl = New-Object System.Windows.Forms.Label
-  $lbl.Left = 14; $lbl.Top = 12; $lbl.Width = 400; $lbl.Height = 110
-  $lbl.Text = "Stealth is still ON.`n`n" +
-    "If you quit, the phone stays connected, but nothing will reconnect it if the connection drops.`n`n" +
-    $(if ($Silent) { 'To keep everything running, just hide the icon again.' }
-      else { 'To keep everything running without the icon, hide it instead (Silent mode: no icon, no popups).' })
-  $hide = New-Object System.Windows.Forms.Button
-  $hide.Text = 'Hide the icon'; $hide.Left = 14; $hide.Top = 135; $hide.Width = 130; $hide.Height = 30; $hide.DialogResult = 'Yes'
-  $quit = New-Object System.Windows.Forms.Button
-  $quit.Text = 'Quit anyway'; $quit.Left = 194; $quit.Top = 135; $quit.Width = 110; $quit.Height = 30; $quit.DialogResult = 'No'
+  $lbl.Left = 14; $lbl.Top = 12; $lbl.Width = 380; $lbl.Height = 80
+  $lbl.Text = "Stealth is ON.`n`nExit turns Stealth OFF first: the phone internet stops and Bluetooth, Wi-Fi and the rest go back to how they were. Then Stealth Tether closes."
+  $ok = New-Object System.Windows.Forms.Button
+  $ok.Text = 'Turn off and exit'; $ok.Left = 154; $ok.Top = 105; $ok.Width = 130; $ok.Height = 30; $ok.DialogResult = 'OK'
   $cancel = New-Object System.Windows.Forms.Button
-  $cancel.Text = 'Cancel'; $cancel.Left = 312; $cancel.Top = 135; $cancel.Width = 100; $cancel.Height = 30; $cancel.DialogResult = 'Cancel'
-  $f.Controls.AddRange(@($lbl, $hide, $quit, $cancel)); $f.AcceptButton = $hide; $f.CancelButton = $cancel
-  switch ($f.ShowDialog()) { 'Yes' { 'Hide' } 'No' { 'Quit' } default { 'Cancel' } }
+  $cancel.Text = 'Cancel'; $cancel.Left = 292; $cancel.Top = 105; $cancel.Width = 100; $cancel.Height = 30; $cancel.DialogResult = 'Cancel'
+  $f.Controls.AddRange(@($lbl, $ok, $cancel)); $f.AcceptButton = $cancel; $f.CancelButton = $cancel
+  $f.ShowDialog() -eq 'OK'
 }
 
 # ---------------- Bluetooth icon near the clock ----------------
@@ -585,21 +580,19 @@ function Start-Tray {
       Wait-Ui 4000   # let the popup be read
       $ni.Visible = $false; [System.Windows.Forms.Application]::Exit()
     } })
-  # Exit quits the whole app, so auto-reconnect stops too (the phone link stays, but nothing repairs it). While
-  # Stealth is ON, offer Silent mode instead: it hides the icon and popups but keeps reconnecting.
+  # Exit = everything off: while Stealth is ON it asks, turns Stealth OFF (with its popups), then quits. (Until
+  # 2026-12-05 Exit left Stealth ON; Silent mode now covers "no icon, keep running".)
   $miExit.add_Click({
     if ((Get-Config).StealthOn) {
-      $a = Show-ExitChoice $script:Silent
-      if ($a -eq 'Cancel') { return }
-      if ($a -eq 'Hide') {
-        & $safe {
-          if ($script:Silent) { $script:Peek = $false; & $refresh; Write-Log 'Silent mode: icon hidden (from Exit)' }
-          else { $c = Get-Config; $c.SilentMode = $true; Save-Config $c; Write-Log 'Silent mode: on (from Exit)'; & $refresh; & $goSilent 0 }
-        } 'Silent mode'
-        return
-      }
+      if ($script:Busy) { $script:Silent = $false; Show-Step 'Still working on the last step... please wait, then Exit again.'; return }
+      if (-not (Show-ExitConfirm)) { return }
+      & $doOff
+      if ((Get-Config).StealthOn) { return }   # Stealth OFF failed: its red message is up; stay so it can be retried
+      Show-Step 'Stealth OFF. Stealth Tether is closing.' -Done
+      Wait-Ui 2500
     }
-    $ni.Visible = $false; [System.Windows.Forms.Application]::Exit() })
+    Write-Log 'Exit'
+    $script:Popup.Hide(); $ni.Visible = $false; [System.Windows.Forms.Application]::Exit() })
 
   # Silent mode way back in: Ctrl+Alt+Shift+S shows/hides the icon; opening the app again shows it
   $script:Hotkey = $null
