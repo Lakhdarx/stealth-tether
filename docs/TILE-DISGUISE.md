@@ -31,7 +31,8 @@ Code: `src/Disguise.ps1` (included in the single-file app).
 ## Why scheduled tasks
 Windhawk keeps mod settings under `HKLM\SOFTWARE\Windhawk\Engine\Mods\...` (admin only).
 To avoid a Windows prompt on every Stealth ON/OFF:
-1. **One-time setup (admin, one prompt)**: action `setup-disguise` / tray menu **"Set up tile disguise..."**
+1. **One-time setup (admin, one prompt)**: action `setup-disguise`, started by the first Stealth ON (and by an update that changes the disguise; there is no
+   menu item for it since 2026-12-06)
    - installs Windhawk if missing (downloads the latest release from GitHub, checks the signature, silent install)
    - compiles the built-in mod source **exactly like Windhawk's UI does** (clang args copied from Windhawk 1.7.3
      `extension.js`; no download since 2026-12-04), or uses a prebuilt DLL from

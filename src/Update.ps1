@@ -114,8 +114,14 @@ function Install-Update($Info) {
 #   'none' = not set up, 'old' = set up but from an older disguise version, 'current'
 function Get-DisguiseState {
   if (-not (Test-DisguiseInstalled)) { return 'none' }
-  # compare only the disguise code's fingerprint (see build.ps1), so an app-only update doesn't ask for this.
+  # compare only the disguise code's fingerprint (see build.ps1), so an app-only update doesn't need this.
   # A protected copy older than 2026-12-04 11:29 has no $DisguiseVersion line at all (= needs the update).
-  $hit = Select-String -Path $script:PfScript -Pattern "^\`$DisguiseVersion = '(.+)'" -ErrorAction SilentlyContinue | Select-Object -First 1
-  if ($hit -and $hit.Matches[0].Groups[1].Value -eq $DisguiseVersion) { 'current' } else { 'old' }
+  $pf = Get-ScriptDisguiseVersion $script:PfScript
+  if ($pf -and $pf -eq $DisguiseVersion) { 'current' } else { 'old' }
+}
+
+# the $DisguiseVersion stamped into a built StealthTether.ps1 ($null if none)
+function Get-ScriptDisguiseVersion([string]$Path) {
+  $hit = Select-String -LiteralPath $Path -Pattern "^\`$DisguiseVersion = '(.+)'" -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($hit) { $hit.Matches[0].Groups[1].Value }
 }

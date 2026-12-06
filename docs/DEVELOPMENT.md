@@ -5,7 +5,7 @@
 `src\Disguise.ps1`, `src\Update.ps1` and `src\App.ps1` into `dist\StealthTether.ps1`, then parses it to catch syntax errors.
 
 It also stamps `$DisguiseVersion`, a fingerprint of the code the protected disguise copy runs (C#, Core, Disguise,
-mod). The tray offers "Update tile disguise" only when that changes, not after every app update.
+mod). An update redoes the disguise setup (one Windows prompt) only when that changes, not after every app update.
 
 ## Install locally
 `dist\StealthTether.ps1 install`, or `tools\deploy-local.ps1` (also copies prebuilt mod DLLs from `dev\mod\` so

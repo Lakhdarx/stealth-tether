@@ -53,8 +53,8 @@ shows that (honestly) as usual.
 - **Updates** (on by default): once a day the app checks GitHub for a new release and tells you once ("Update
   available"). Nothing installs by itself: tray menu > **Updates** > **Install update** downloads it, checks that it
   is signed by Stealth Tether (a file that isn't signed with the project's key is refused), replaces the app and
-  restarts it (Stealth stays as it is). No admin needed. If the new version also changes the tile disguise, it then
-  asks "Update the disguise now?" (one Windows prompt).
+  restarts it (Stealth stays as it is). Usually no admin; only if the new version also changes the disguise, the same
+  click brings one Windows prompt (decline it and the next Stealth ON asks again).
 - **Remembers and restores** Wi-Fi, Bluetooth, the Bluetooth tray icon and the phone link exactly as they were.
 - **Portable**: one PowerShell file, nothing to compile on the target PC; no unsigned .exe, so Smart App Control
   (which stays ON) doesn't block it.
@@ -73,16 +73,12 @@ shows that (honestly) as usual.
 2. Turn on Bluetooth tethering on the phone and pair it with the PC (Windows Bluetooth settings).
 3. Right-click `StealthTether.ps1` > **Run with PowerShell**. It installs itself for your user
    (`%LOCALAPPDATA%\StealthTether`), adds Desktop and Start menu shortcuts, and starts the tray icon.
-4. Tray menu > **Set up tile disguise...** (installs Windhawk if needed; one Windows prompt).
-   After an app update that changes the disguise, the app asks to update it, and the menu says
-   **Update tile disguise...** until you do (one prompt again).
+4. Left-click the tray icon (Stealth ON). The first time, it does a one-time setup: click **Yes** on the Windows
+   prompt (it installs Windhawk if needed, our mod, and two scheduled tasks; up to 2 minutes). After that, Stealth
+   ON/OFF never asks again.
 
-Later versions come through the app itself (tray menu > **Updates**); no need to download them again.
-
-**Update vs. Set up tile disguise**: *Update* replaces the app in your user folder (no admin). *Set up tile
-disguise* is the admin part: Windhawk + our mod, the protected copy in Program Files and the two scheduled tasks that
-let Stealth ON/OFF work without prompts. You need it once; an update only asks for it again when the disguise itself
-changed.
+Later versions come through the app itself (tray menu > **Updates**); no need to download them again. One click
+installs everything: if a new version also changes the disguise, the Windows prompt comes up during that same update.
 
 ## Tray menu
 | Item | What it does |
@@ -92,7 +88,6 @@ changed.
 | Auto-reconnect | reconnect by itself when the phone link drops |
 | Start with Windows | start the tray icon at sign-in |
 | Silent mode (no popups) | hide the icon and every popup while Stealth is ON (see Features) |
-| Set up / Update tile disguise... | one-time admin setup of the disguise (Windhawk, mod, scheduled tasks; one Windows prompt) |
 | Updates | **Check for updates now** / **Install update** (when one is found), **Check automatically (once a day)**, and this version's number |
 | Open log | `%APPDATA%\StealthTether\log.txt` |
 | Uninstall / clean up... | turns Stealth OFF, removes everything (one prompt), optionally Windhawk too |

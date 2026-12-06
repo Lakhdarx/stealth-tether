@@ -7,7 +7,7 @@ Set-Location $PSScriptRoot
 New-Item -ItemType Directory -Force dist | Out-Null
 
 # Fingerprint of the code the protected disguise copy (C:\Program Files\StealthTether) actually runs. The tray
-# offers "Update tile disguise" only when this changes, not after every app update.
+# redoes the disguise setup (one Windows prompt) only when this changes, not after every app update.
 $sha = [Security.Cryptography.SHA256]::Create()
 $parts = @(Get-ChildItem src -Filter *.cs | Where-Object Name -notin 'StatusPopup.cs', 'TrayHotkey.cs' | Sort-Object Name | ForEach-Object FullName) +   # popup + hotkey are UI only, never used by the admin copy
          @('src\Core.ps1', 'src\Disguise.ps1', 'src\mod\stealth-tether-styler.wh.cpp' | ForEach-Object { Join-Path $PSScriptRoot $_ })

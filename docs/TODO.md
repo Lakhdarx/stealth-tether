@@ -22,7 +22,7 @@
   and says "Waiting for <phone> to get ready..." meanwhile. Not yet seen in a real Stealth ON.
 - [x] ~~"Update tile disguise" after every app update~~: fixed 2026-12-04, compares a disguise-only fingerprint.
 - [ ] **Tests left after the 2026-12-04 session** (docs/TEST-REPORT.md), postponed:
-  - Uninstall / clean up end to end (only code-reviewed so far), then reinstall + "Set up tile disguise"
+  - Uninstall / clean up end to end (only code-reviewed so far), then reinstall + first Stealth ON (does the setup)
   - Uninstall that also removes Windhawk
   - Fresh-PC first run: no phone chosen yet / no paired phone (needs a second PC or unpairing the phone)
   - ~~Start with Windows after a reboot~~: done 2026-12-05 (with Silent mode, PASS)
@@ -43,6 +43,10 @@
 - [x] **Updates**: built 2026-12-06 (signed GitHub releases, daily check, no admin). Tested with a fake local
   release and the command line. Still to click once for real: tray menu > Updates > Install update, with the first
   real release after v1.0.
+- [ ] **No "Set up tile disguise" menu item any more** (2026-12-06): the first Stealth ON does the setup, an update that
+  changes the disguise does it in the same click. Not tested yet with a real prompt (needs a PC without the setup,
+  or the next disguise change). With the next disguise change, also fix the log text in `Set-TileDisguise`
+  ("menu: Set up tile disguise...").
 - [ ] **Discuss: auto-reconnect cooldowns** (user, 2026-12-05, discuss later, don't change yet). Today 30 s after a drop,
   then 20 s, 1, 2, 4 min, then every 5 min (`Get-ReconnectWait`). In the Silent mode test, tethering came back on but
   the reconnect waited ~4 min for the next retry.

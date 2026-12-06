@@ -170,6 +170,23 @@ function Show-Step([string]$Text, [switch]$Done, [switch]$Fail) {
 function Enable-Stealth([switch]$NoUi) {
   $phone = Resolve-Phone -NoUi:$NoUi
   if (-not $phone) { throw 'No phone selected.' }
+  # The disguise and the network hiding need a one-time admin setup (Windhawk + our mod, the protected copy, two
+  # scheduled tasks; one Windows prompt). It happens here, on the first Stealth ON, not as a separate menu step
+  # (until 2026-12-06 it was "Set up tile disguise..."). Also redone if an update changed the disguise and its prompt
+  # was declined then.
+  $st = Get-DisguiseState
+  if ($st -ne 'current') {
+    Write-Log "Disguise setup needed before Stealth ON ($st)"
+    Show-Step $(if ($st -eq 'none') { 'First Stealth ON, one-time setup: click Yes on the Windows prompt. It takes up to 2 minutes; please wait.' }
+                else { 'Updating the disguise first: click Yes on the Windows prompt. It takes up to 2 minutes; please wait.' })
+    try { [void](Start-DisguiseSetup) }
+    catch {
+      Write-Log "Disguise setup before Stealth ON failed: $($_.Exception.Message)"
+      # nothing changed yet; without the setup Windows wouldn't look offline, so don't go on
+      if ($st -eq 'none') { throw "Stealth needs a one-time setup first, but $($_.Exception.Message) Turn Stealth ON again to retry." }
+      # 'old': the disguise set up before still works; go on with it
+    }
+  }
   $cfg = Get-Config
   if (-not $cfg.StealthOn -or -not $cfg.Saved) {
     $cfg.Saved = [pscustomobject]@{
@@ -388,7 +405,6 @@ function Start-Tray {
   $miStart = New-Object System.Windows.Forms.ToolStripMenuItem 'Start with Windows'
   $miSilent = New-Object System.Windows.Forms.ToolStripMenuItem 'Silent mode (no popups)'
   [void]$menu.Items.Add($miAuto); [void]$menu.Items.Add($miStart); [void]$menu.Items.Add($miSilent)
-  $miDisg  = $menu.Items.Add('Set up tile disguise...')
   $miUpd   = New-Object System.Windows.Forms.ToolStripMenuItem 'Updates'
   $miUpdNow  = $miUpd.DropDownItems.Add('Check for updates now')
   $miUpdAuto = New-Object System.Windows.Forms.ToolStripMenuItem 'Check automatically (once a day)'
@@ -401,23 +417,14 @@ function Start-Tray {
   $miUninst = $menu.Items.Add('Uninstall / clean up...')
   $miExit   = $menu.Items.Add('Exit')
   $ni.ContextMenuStrip = $menu
-  # show a check mark once the tile disguise is set up (it's a one-time action, so the item stays clickable to redo it)
-  # and say when it must be redone: the protected copy in Program Files is older than this app
+  # (the "Set up tile disguise..." item is gone since 2026-12-06: the first Stealth ON and updates do that setup)
   $menu.add_Opening({
     # An exception in a WinForms event handler shows .NET's "Unhandled exception" dialog, so never let one out.
     try {
       $miUpdAuto.Checked = [bool](Get-Config).CheckUpdates
       $miUpdNow.Text = if ($script:UpdateInfo) { "Install update: $($script:UpdateInfo.Name)..." } else { 'Check for updates now' }
       $miUpd.Text = if ($script:UpdateInfo) { 'Updates (new version available)' } else { 'Updates' }
-      $st = Get-DisguiseState
-      $miDisg.Checked = $st -eq 'current'
-      $miDisg.Text = switch ($st) { 'none' { 'Set up tile disguise...' }
-                                    'old'  { 'Update tile disguise (new version available)...' }
-                                    default { 'Tile disguise set up (redo...)' } }
-    } catch {
-      Write-Log "Menu refresh error: $_"
-      $miDisg.Text = 'Set up / update tile disguise...'
-    }
+    } catch { Write-Log "Menu refresh error: $_" }
   })
 
   $script:LastNetCheck = [datetime]::MinValue
@@ -550,35 +557,43 @@ function Start-Tray {
   $miStart.add_Click({ & $safe {
     if (-not (Test-Path $script:InstalledScript)) { Install-App $script:EntryScript }
     Set-StartWithWindows (-not (Get-StartWithWindows)); & $refresh } 'Start with Windows' })
-  $doDisguise = { & $runAction {
-      Show-Step 'Click Yes on the Windows prompt. Setup then takes up to 2 minutes; please wait.'
-      if (Start-DisguiseSetup) {   # throws with the reason if it fails
-        Show-Step 'Applying the disguise...'
-        if ((Get-Config).StealthOn) { [void](Set-TileDisguise $true) }
-        'Tile disguise is set up.'
-      } else { throw 'Setup was cancelled or failed (see log).' } } 'Tile disguise setup' }
-  $miDisg.add_Click($doDisguise)
-
   # ----- updates (Update.ps1) -----
   $script:UpdateInfo = $null       # a newer release found by the last check
   $script:UpdateTask = $null       # check running in the background (polled by the timer)
   $script:NextUpdateCheck = (Get-Date).AddSeconds(90)   # first automatic check shortly after start
   $script:RestartTray = $false
-  # shows the update and asks; installs + restarts on Yes
-  $offerUpdate = {
+  # Installs the found update and restarts. One click does everything: if the new version also changes the disguise
+  # (the admin part), that is updated in the same go (one Windows prompt). -Ask: show what's new and ask first (when
+  # "Check for updates now" just found it; "Install update..." in the menu is already the user's yes).
+  $installUpdate = {
+    param([bool]$Ask)
     $u = $script:UpdateInfo
-    $notes = ($u.Notes -replace "`r", '').Trim()
-    if ($notes.Length -gt 700) { $notes = $notes.Substring(0, 700) + '...' }
-    $a = [System.Windows.Forms.MessageBox]::Show(
-      "A new version is available: $($u.Name)`n(this one: $Version)`n`n" + $(if ($notes) { "$notes`n`n" } else { '' }) +
-      "Install it now? Stealth Tether restarts by itself (about 10 s); Stealth stays as it is.",
-      'Stealth Tether update', 'YesNo', 'Question')
-    if ($a -ne 'Yes') { return }
+    if ($Ask) {
+      $notes = ($u.Notes -replace "`r", '').Trim()
+      if ($notes.Length -gt 700) { $notes = $notes.Substring(0, 700) + '...' }
+      $a = [System.Windows.Forms.MessageBox]::Show(
+        "A new version is available: $($u.Name)`n(this one: $Version)`n`n" + $(if ($notes) { "$notes`n`n" } else { '' }) +
+        "Install it now? Stealth Tether restarts by itself (about 10 s); Stealth stays as it is.",
+        'Stealth Tether update', 'YesNo', 'Question')
+      if ($a -ne 'Yes') { return }
+    }
     $script:Silent = $false; $script:Peek = $false   # the update's own popups must show
     & $runAction { Show-Step "Downloading $($u.Name)..."
       $v = Install-Update $u
       $script:RestartTray = $true
-      "Updated to v$v. Restarting Stealth Tether..." } 'Update'
+      $later = ''
+      # the new version changes the disguise: update the protected copy + tasks now (runs the new file elevated)
+      if ((Get-DisguiseState) -ne 'none' -and (Get-ScriptDisguiseVersion $script:InstalledScript) -ne (Get-ScriptDisguiseVersion $script:PfScript)) {
+        Show-Step 'This update also updates the disguise: click Yes on the Windows prompt. It takes up to 2 minutes; please wait.'
+        try {
+          [void](Start-DisguiseSetup)
+          if ((Get-Config).StealthOn) { Show-Step 'Applying the new disguise...'; [void](Set-TileDisguise $true) }
+        } catch {
+          Write-Log "Disguise update after the app update failed: $($_.Exception.Message)"
+          $later = ' The disguise gets updated at the next Stealth ON instead.'
+        }
+      }
+      "Updated to v$v. Restarting Stealth Tether...$later" } 'Update'
     if ($script:RestartTray) {
       Wait-Ui 2000
       $script:Popup.Hide(); $ni.Visible = $false; [System.Windows.Forms.Application]::Exit()
@@ -595,8 +610,8 @@ function Start-Tray {
         else { "You have the newest version ($Version)." } } 'Update check'
       if (-not $script:UpdateInfo) { return }
       $script:Popup.Hide()
-    }
-    & $safe $offerUpdate 'Update' })
+      & $safe { & $installUpdate $true } 'Update'
+    } else { & $safe { & $installUpdate $false } 'Update' } })
   $miUpdAuto.add_Click({ & $safe { $c = Get-Config; $c.CheckUpdates = -not [bool]$c.CheckUpdates; Save-Config $c
       Write-Log "Check for updates automatically: $(if ($c.CheckUpdates) {'on'} else {'off'})" } 'Check for updates' })
   $miLog.add_Click({ & $safe { if (Test-Path $script:LogPath) { Start-Process notepad.exe $script:LogPath } } 'Open log' })
@@ -785,8 +800,8 @@ function Start-Tray {
   & $refresh
   Write-Log "Tray started (v$Version)"
 
-  # Just updated: say so, and if this version also changed the disguise, offer that now (the admin part, one Windows
-  # prompt). In Silent mode nothing is shown; the menu then says "Update tile disguise".
+  # Just updated: say so. (A disguise change was already handled by the update; if its prompt was declined, or the
+  # update came from the command line, the next Stealth ON does it.)
   $c = Get-Config
   if ($c.UpdatedFrom) {
     Write-Log "Updated from v$($c.UpdatedFrom)"
@@ -797,15 +812,6 @@ function Start-Tray {
       & $safe {
         if ($script:Silent) { return }
         Show-Step "Stealth Tether is updated (v$Version)." -Done
-        if ((Get-DisguiseState) -ne 'old') { return }
-        Wait-Ui 2500
-        $a = [System.Windows.Forms.MessageBox]::Show(
-          "This update also improves the tile disguise (the part that needs admin rights).`n`n" +
-          "Update the disguise now? Windows asks once for permission; it takes up to 2 minutes.`n`n" +
-          "If you choose No, you can do it later: tray menu > Update tile disguise.",
-          'Stealth Tether update', 'YesNo', 'Question')
-        if ($a -eq 'Yes') { & $doDisguise }
-        else { Write-Log 'After update: disguise update postponed' }
       } 'After update' })
     $once.Start()
   }
