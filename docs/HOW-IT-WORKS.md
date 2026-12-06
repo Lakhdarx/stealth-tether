@@ -38,8 +38,11 @@ Once a day (and from the tray menu) the tray asks GitHub for the latest release,
 `StealthTether.ps1` and `StealthTether.ps1.sig`, an RSA-SHA256 signature made with a private key that only the
 developer has. The app installs the download only if the signature matches the public key built into it and the
 file's own version is newer, so neither a changed file nor an older signed release can be slipped in. It then
-replaces `%LOCALAPPDATA%\StealthTether\StealthTether.ps1` (the old one is kept as `.previous`), restarts the tray,
-and if the disguise fingerprint changed, offers the disguise update (admin, one prompt). It never installs by itself.
+replaces `%LOCALAPPDATA%\StealthTether\StealthTether.ps1` (the old one is kept as `.previous`). If the new
+version's disguise fingerprint differs, the same click also redoes the disguise setup (admin, one Windows prompt;
+declined = the next Stealth ON does it). Then the tray restarts. It never installs by itself.
+
+The disguise setup itself has no menu item (since 2026-12-06): the first Stealth ON runs it.
 
 ## Why one PowerShell file and not an .exe
 Smart App Control blocks unsigned, unknown executables, and turning it off is permanent. Scripts created or

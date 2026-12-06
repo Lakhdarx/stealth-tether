@@ -144,8 +144,8 @@ With Bluetooth really off, the "Bluetooth Network Connection" adapter row disapp
 listed), so the disguise collapses it:
 `SystemSettings.View.SettingsExpander[AutomationProperties.AutomationId=SystemSettings_Network_Adapter_Item_<adapter name>_SettingsExpander]`
 -> Visibility=Collapsed (no gap left; tested live). The adapter name comes from the registry (Control\Network, the
-connection whose PnPInstanceId has `MS_BTHPAN`), so a renamed or translated adapter is covered too (after "Update tile
-disguise"). Matching the description text instead (`SettingsExpander[has:Bluetooth Device (Personal Area Network)]`)
+connection whose PnPInstanceId has `MS_BTHPAN`), so a renamed or translated adapter is covered too (once the disguise
+setup has run again). Matching the description text instead (`SettingsExpander[has:Bluetooth Device (Personal Area Network)]`)
 did not work: the row's content arrives after the mod's re-checks.
 
 ## Settings > ... > Hardware and connection properties (built in 2026-12-05, mod 1.8.3)

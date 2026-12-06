@@ -110,7 +110,7 @@ function Install-Update($Info) {
   $newText
 }
 
-# Disguise state for the tray menu and the after-update question:
+# Disguise state, for Stealth ON (runs the setup if not 'current') and for updates:
 #   'none' = not set up, 'old' = set up but from an older disguise version, 'current'
 function Get-DisguiseState {
   if (-not (Test-DisguiseInstalled)) { return 'none' }
