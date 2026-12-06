@@ -2,120 +2,112 @@
 
 Use your phone's internet over **Bluetooth tethering** on Windows 11 while Windows **looks offline**.
 
-One click in the tray and:
-
 | | Really | Looks like |
 |---|---|---|
 | Bluetooth | ON, connected to your phone | **OFF**, everywhere Windows shows it (Quick Settings, Settings, tray) |
 | Internet | working, through the phone | **offline**: "No internet access" in the taskbar, no network listed |
 
-Another click puts everything back the way it was.
+One click on the tray icon turns it on, another puts everything back the way it was.
 
 > Only what's **shown** changes. Websites still see you online. Some apps that ask Windows "am I online?" may think
 > you are offline (browsers work fine).
 
-## What looks offline (Stealth ON)
+## Install (5 minutes)
+You need: **Windows 11** (English) and a **phone that can share its internet over Bluetooth** ("Bluetooth
+tethering"; tested with an Android phone).
+
+1. **Download** `StealthTether.ps1` from the [latest release](https://github.com/Lakhdarx/stealth-tether/releases/latest)
+   (under *Assets*; you don't need the `.sig` file).
+2. **Unblock it**: right-click the downloaded file > **Properties** > tick **Unblock** at the bottom > **OK**.
+3. **Pair your phone** with the PC once (Windows Settings > Bluetooth & devices > Add device), then on the phone
+   turn on **Bluetooth tethering** (on Samsung: Settings > Connections > Mobile Hotspot and Tethering).
+4. **Run it**: right-click `StealthTether.ps1` > **Run with PowerShell** (on Windows 11 it may be under
+   **Show more options**). It installs itself, puts **Stealth Tether** on your Desktop and in the Start menu, and a
+   grey dot appears in the tray near the clock (maybe under the **^** arrow).
+5. **Turn it on**: left-click the grey dot. The first time only, Windows asks for permission: click **Yes** and
+   wait up to 2 minutes while it sets itself up (it installs [Windhawk](https://windhawk.net), which does the
+   "looks off" part). The dot turns **green** when you're online through the phone.
+
+That's it. From now on, one click on the dot turns Stealth ON or OFF, with no more Windows prompts.
+New versions: the app lets you know, then tray menu > **Updates** > **Install update** (one click).
+
+You can delete the downloaded file afterwards; the app runs from its own copy.
+
+## Using it
+- **Left-click** the dot: Stealth ON / OFF.
+- **Dot color**: grey = off, green = on and online, yellow = working, red = on but the phone link is down
+  (it reconnects by itself).
+- Small **popups** above the tray tell you what's happening and, if something fails, what to do.
+- **Right-click** the dot for the menu:
+
+| Item | What it does |
+|---|---|
+| Stealth ON / Stealth OFF | same as left-clicking the dot |
+| Reconnect now | connect to the phone again right away |
+| Choose phone... | pick another paired phone |
+| Auto-reconnect | reconnect by itself when the phone link drops (on by default) |
+| Start with Windows | start Stealth Tether when you sign in |
+| Silent mode (no popups) | while Stealth is ON: no dot and no popups at all (see below) |
+| Updates | check for a new version / install it, check automatically once a day, this version's number |
+| Open log | what the app did, for troubleshooting |
+| Uninstall / clean up... | turns Stealth OFF and removes everything the app added |
+| Exit | turns Stealth OFF (everything back to normal) and closes the app |
+
+## Features
+- **One click** ON/OFF; Wi-Fi, Bluetooth and the phone link are put back exactly as they were.
+- **Finds your phone** by itself: any paired phone that can share internet over Bluetooth.
+- **Auto-reconnect**: if the phone link drops, it reconnects quietly; if Bluetooth gets switched off, it switches it
+  back on.
+- **Silent mode**: no tray dot and no popups while Stealth is ON. **Ctrl + Alt + Shift + S** shows the dot again
+  (press again to hide it), and so does opening Stealth Tether from the Desktop or Start menu. Works with
+  Start with Windows too.
+- **Dark and light mode**, any accent color; switching while Stealth is ON is followed within seconds.
+- **Safe to remove**: Uninstall takes everything away again ([UNDO.md](UNDO.md)).
+- **One small script**, no .exe: works with Smart App Control left ON.
+
+## What looks offline
 | Where | Normally shows | With Stealth ON |
 |---|---|---|
 | Taskbar network icon + tooltip | "Bluetooth Network Connection, Internet access" | no connection, "No internet access" |
 | Bluetooth icon near the clock | Bluetooth icon | hidden |
-| Quick Settings > Bluetooth tile | blue (on), phone name | grey (off), label "Bluetooth"; the tile and its ">" ignore clicks, so you can't cut your own internet by accident. Found by name, so it works wherever the tile is, on any page |
-| Settings > Bluetooth & devices (+ "View more devices") | switch On, "<phone> Connected, using Personal Area Network", green dots | exactly like real Bluetooth off: switch Off (ignores clicks and the keyboard), "Bluetooth is turned off" on every Bluetooth device, no green dots, Connect buttons greyed. Non-Bluetooth devices are left alone |
+| Quick Settings > Bluetooth tile | blue (on), phone name | grey (off), "Bluetooth"; clicking it does nothing, so you can't cut your own internet by accident |
+| Settings > Bluetooth & devices | switch On, phone "Connected" | switch Off, "Bluetooth is turned off" on every Bluetooth device |
 | Settings > Home, "Bluetooth devices" card | Connected | "Bluetooth is turned off" |
-| Settings > Network & internet | Bluetooth connection | not listed |
-| Settings > Network & internet > Advanced network settings | "Bluetooth Network Connection" adapter | not listed |
-| ... > Hardware and connection properties | a Bluetooth adapter block (MAC, IP, DNS) | not listed |
+| Settings > Network & internet (+ Advanced network settings, Hardware and connection properties) | Bluetooth connection / adapter | not listed |
 
-Still shows the connection (not done, see [docs/TODO.md](docs/TODO.md)): **Task Manager > Performance** ("Bluetooth
-PAN"), **Control Panel > Network Connections**, the **Copy** button on Hardware and connection properties, and screen
-readers / UI Automation (they read the real state).
+Wi-Fi and airplane mode are **not touched**: if Wi-Fi is connected, Windows shows that as usual.
 
-Airplane mode and Wi-Fi are **not touched**: Wi-Fi stays as you had it. If Wi-Fi is connected to a network, Windows
-shows that (honestly) as usual.
+Still shows the connection: **Task Manager > Performance** ("Bluetooth PAN"), **Control Panel > Network
+Connections**, the **Copy** button in Hardware and connection properties, and screen readers.
 
-## Features
-- **One-click tray app**: left-click toggles Stealth ON/OFF; the icon color shows the state
-  (grey = off, green = on + internet OK, yellow = working, red = on but phone link down).
-- **Status popups** above the tray tell you each step ("Connecting to <phone>...", "Waiting for <phone> to get
-  ready...") and, in plain words, what to do if something fails.
-- **Finds your phone automatically**: any paired phone that can share internet (Bluetooth NAP).
-  Right after Bluetooth turns on a phone needs ~20 s before it accepts a connection, so Stealth ON keeps trying for
-  up to 45 s.
-- **Auto-reconnect** (on by default): if the phone link drops it reconnects by itself (first try after ~30 s, then
-  20 s, 1, 2, 4 min, then every 5 min). If Bluetooth gets switched off it switches it back on. Only the second
-  failure shows a message; after that it keeps trying quietly (red icon), so a phone with tethering off doesn't
-  cause a popup every minute.
-- **Silent mode (no popups)** (optional): while Stealth is ON, no tray icon and no popups at all; auto-reconnect
-  keeps working quietly. Stealth ON still shows its usual popups, then a short "Silent mode on" note, then everything
-  disappears. **Ctrl + Alt + Shift + S** shows the icon again (press again to hide it), and so does opening Stealth
-  Tether again from the Desktop or Start menu. With Start with Windows, the app starts already hidden after a
-  restart. Popups come back with Stealth OFF or when you untick Silent mode.
-- **Updates** (on by default): once a day the app checks GitHub for a new release and tells you once ("Update
-  available"). Nothing installs by itself: tray menu > **Updates** > **Install update** downloads it, checks that it
-  is signed by Stealth Tether (a file that isn't signed with the project's key is refused), replaces the app and
-  restarts it (Stealth stays as it is). Usually no admin; only if the new version also changes the disguise, the same
-  click brings one Windows prompt (decline it and the next Stealth ON asks again).
-- **Remembers and restores** Wi-Fi, Bluetooth, the Bluetooth tray icon and the phone link exactly as they were.
-- **Portable**: one PowerShell file, nothing to compile on the target PC; no unsigned .exe, so Smart App Control
-  (which stays ON) doesn't block it.
-- **Fully reversible**: Uninstall / clean up removes everything it added ([UNDO.md](UNDO.md)).
+## Troubleshooting
+- **"Couldn't connect to <phone>"**: on the phone, turn on Bluetooth **and** Bluetooth tethering (turning Bluetooth
+  off also turns tethering off). Right after Bluetooth comes on, a phone needs about 20 s before it accepts a
+  connection; the app keeps trying.
+- **Connected but no internet**: check mobile data on the phone.
+- **Can't find the dot**: open Stealth Tether from the Desktop or Start menu; in Silent mode press
+  **Ctrl + Alt + Shift + S**.
+- **Clicked No on the Windows prompt**: nothing was changed; click the dot again to retry.
+- Anything else: tray menu > **Open log**.
 
-## Requirements
-- Windows 11 (tested on build 26300, English UI, dark and light mode, any accent color; see
-  [docs/TODO.md](docs/TODO.md) for other languages)
-- A phone with **Bluetooth tethering**, paired with the PC once
-- For the disguise (Quick Settings and Settings): [Windhawk](https://windhawk.net) (the app offers to install it)
-  and one admin prompt for the one-time setup
+## Limits
+- English Windows 11 only for now.
+- The "looks off" part depends on Windhawk and on how Windows draws its screens; a Windows update can break parts of
+  it (they then simply look normal again).
+- High-contrast themes are not supported.
 
-## Install
-1. Build it (see below) or download `StealthTether.ps1` from a release.
-   If it came from the internet: right-click > Properties > tick **Unblock**.
-2. Turn on Bluetooth tethering on the phone and pair it with the PC (Windows Bluetooth settings).
-3. Right-click `StealthTether.ps1` > **Run with PowerShell**. It installs itself for your user
-   (`%LOCALAPPDATA%\StealthTether`), adds Desktop and Start menu shortcuts, and starts the tray icon.
-4. Left-click the tray icon (Stealth ON). The first time, it does a one-time setup: click **Yes** on the Windows
-   prompt (it installs Windhawk if needed, our mod, and two scheduled tasks; up to 2 minutes). After that, Stealth
-   ON/OFF never asks again.
-
-Later versions come through the app itself (tray menu > **Updates**); no need to download them again. One click
-installs everything: if a new version also changes the disguise, the Windows prompt comes up during that same update.
-
-## Tray menu
-| Item | What it does |
-|---|---|
-| Stealth ON / Stealth OFF | same as left-clicking the icon |
-| Choose phone... | pick another paired phone |
-| Auto-reconnect | reconnect by itself when the phone link drops |
-| Start with Windows | start the tray icon at sign-in |
-| Silent mode (no popups) | hide the icon and every popup while Stealth is ON (see Features) |
-| Updates | **Check for updates now** / **Install update** (when one is found), **Check automatically (once a day)**, and this version's number |
-| Open log | `%APPDATA%\StealthTether\log.txt` |
-| Uninstall / clean up... | turns Stealth OFF, removes everything (one prompt), optionally Windhawk too |
-| Exit | turns everything off and closes the app. While Stealth is ON it asks first ("Turn off and exit" / Cancel), then turns Stealth OFF (everything back to how it was) and closes. To keep Stealth running without the icon, use Silent mode instead |
-
-Command line: `powershell -ExecutionPolicy Bypass -File StealthTether.ps1 [tray|on|off|status|phones|install|update|uninstall]`
-(`update` installs the newest signed release; a running tray icon restarts into it by itself)
-
-## How it works (short)
-- **Radios**: Wi-Fi/Bluetooth through WinRT.
-- **Connecting**: the phone's "Connect using > Access point" command from the classic Devices and Printers folder,
-  invoked from code (no Settings window).
-- **Looking offline**: during Stealth ON the Bluetooth network adapter is marked as an "endpoint device"
-  (`*NdisDeviceType = 1`), so Windows' network UI ignores it while traffic still flows. That alone makes the
-  taskbar show no connection (airplane mode was used until 2026-12-05 and turned out not to be needed).
-- **Disguise**: our own copy of a Windhawk styler mod restyles Quick Settings and the Settings app so Bluetooth looks
-  off and the Bluetooth adapter isn't listed. See [docs/TILE-DISGUISE.md](docs/TILE-DISGUISE.md).
-- **No prompts day to day**: the one-time setup creates two scheduled tasks; Stealth ON/OFF just start them.
-
-More: [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) · [DECISIONS.md](DECISIONS.md) · [UNDO.md](UNDO.md) ·
-[docs/TODO.md](docs/TODO.md) · [docs/TEST-REPORT.md](docs/TEST-REPORT.md) · [docs/IDEAS.md](docs/IDEAS.md)
-
-## Build and develop
-- Edit the files in `src\`, then run `.\build.ps1`. It writes the single file `dist\StealthTether.ps1`
-  (C# sources embedded and compiled in memory at start, plus the mod source) and checks the syntax.
-- `.\StealthTether.dev.ps1 [status|phones|on|off|tray]` runs straight from `src\`.
-- `tools\`: test and research scripts (results go to `test-results\`, which git ignores). See
+## For developers
+- How it works: [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) and [docs/TILE-DISGUISE.md](docs/TILE-DISGUISE.md).
+  In short: the phone is connected with Windows' own "Connect using > Access point" command; the Bluetooth network
+  adapter is marked as an "endpoint device" (`*NdisDeviceType = 1`) so Windows' network UI ignores it while traffic
+  still flows; our Windhawk mod restyles Quick Settings and Settings; two scheduled tasks (created once, admin) let
+  Stealth ON/OFF do the admin parts without prompts.
+- Build: edit `src\`, run `.\build.ps1` (writes the single file `dist\StealthTether.ps1`).
+  `.\StealthTether.dev.ps1 [status|phones|on|off|tray]` runs straight from `src\`. Releases are signed:
   [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+- Command line: `powershell -ExecutionPolicy Bypass -File StealthTether.ps1 [tray|on|off|status|phones|install|update|uninstall]`
+- More: [DECISIONS.md](DECISIONS.md) · [docs/TODO.md](docs/TODO.md) · [docs/TEST-REPORT.md](docs/TEST-REPORT.md) ·
+  [docs/IDEAS.md](docs/IDEAS.md)
 
 | Path | What |
 |---|---|
@@ -124,14 +116,7 @@ More: [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) · [DECISIONS.md](DECISIONS.m
 | `src\Update.ps1` | update check, download, signature check |
 | `src\App.ps1` | tray app, Stealth ON/OFF, auto-reconnect, install/uninstall |
 | `src\mod\stealth-tether-styler.wh.cpp` | our Windhawk mod |
-| `tools\publish-release.ps1` | build + sign + publish a release (needs the private signing key) |
-
-## Limits
-- The disguise depends on Windhawk and on Windows' internal layouts; a Windows update can break parts of it (they
-  then simply look normal again).
-- English Windows only for now.
-- Dark and light mode both work, also when you switch while Stealth is ON (the colors follow within ~10 s).
-  High-contrast themes are not supported (the disguise would look wrong there).
+| `tools\` | test scripts, `publish-release.ps1` (build + sign + publish) |
 
 ## License and credits
 GPL-3.0 ([LICENSE](LICENSE)).
