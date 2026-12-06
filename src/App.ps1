@@ -32,6 +32,10 @@ function Get-Config {
     AutoReconnect = $true
     SilentMode    = $false   # while Stealth is ON: no tray icon, no popups (Ctrl+Alt+Shift+S shows the icon)
     SilentTipShown = $false  # the one-time "how to get the icon back" message was shown
+    CheckUpdates  = $true    # look for a new release once a day (Update.ps1); never installs by itself
+    LastUpdateCheck = $null  # time of the last successful check (round-trip format)
+    UpdateNotified = $null   # version the "update available" popup was shown for (shown once per version)
+    UpdatedFrom   = $null    # set by an update, cleared by the next start ("Updated to ..." + disguise question)
     Saved         = $null    # state before Stealth ON, restored by Stealth OFF
   }
   if (Test-Path $script:ConfigPath) {
@@ -385,6 +389,13 @@ function Start-Tray {
   $miSilent = New-Object System.Windows.Forms.ToolStripMenuItem 'Silent mode (no popups)'
   [void]$menu.Items.Add($miAuto); [void]$menu.Items.Add($miStart); [void]$menu.Items.Add($miSilent)
   $miDisg  = $menu.Items.Add('Set up tile disguise...')
+  $miUpd   = New-Object System.Windows.Forms.ToolStripMenuItem 'Updates'
+  $miUpdNow  = $miUpd.DropDownItems.Add('Check for updates now')
+  $miUpdAuto = New-Object System.Windows.Forms.ToolStripMenuItem 'Check automatically (once a day)'
+  [void]$miUpd.DropDownItems.Add($miUpdAuto)
+  $miUpdVer  = $miUpd.DropDownItems.Add("This version: $Version")
+  $miUpdVer.Enabled = $false
+  [void]$menu.Items.Add($miUpd)
   $miLog   = $menu.Items.Add('Open log')
   [void]$menu.Items.Add('-')
   $miUninst = $menu.Items.Add('Uninstall / clean up...')
@@ -395,19 +406,14 @@ function Start-Tray {
   $menu.add_Opening({
     # An exception in a WinForms event handler shows .NET's "Unhandled exception" dialog, so never let one out.
     try {
-      $ok = Test-DisguiseInstalled
-      # compare only the disguise code's fingerprint (see build.ps1), so an app-only update doesn't ask for this.
-      # A protected copy older than 2026-12-04 11:29 has no $DisguiseVersion line at all (= needs the update).
-      $pfVer = $null
-      if ($ok) {
-        $hit = Select-String -Path $script:PfScript -Pattern "^\`$DisguiseVersion = '(.+)'" -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($hit) { $pfVer = $hit.Matches[0].Groups[1].Value }
-      }
-      $current = [bool]($ok -and $pfVer -and ($pfVer -eq $DisguiseVersion))
-      $miDisg.Checked = $current
-      $miDisg.Text = if (-not $ok) { 'Set up tile disguise...' }
-                     elseif (-not $current) { 'Update tile disguise (new version available)...' }
-                     else { 'Tile disguise set up (redo...)' }
+      $miUpdAuto.Checked = [bool](Get-Config).CheckUpdates
+      $miUpdNow.Text = if ($script:UpdateInfo) { "Install update: $($script:UpdateInfo.Name)..." } else { 'Check for updates now' }
+      $miUpd.Text = if ($script:UpdateInfo) { 'Updates (new version available)' } else { 'Updates' }
+      $st = Get-DisguiseState
+      $miDisg.Checked = $st -eq 'current'
+      $miDisg.Text = switch ($st) { 'none' { 'Set up tile disguise...' }
+                                    'old'  { 'Update tile disguise (new version available)...' }
+                                    default { 'Tile disguise set up (redo...)' } }
     } catch {
       Write-Log "Menu refresh error: $_"
       $miDisg.Text = 'Set up / update tile disguise...'
@@ -544,13 +550,55 @@ function Start-Tray {
   $miStart.add_Click({ & $safe {
     if (-not (Test-Path $script:InstalledScript)) { Install-App $script:EntryScript }
     Set-StartWithWindows (-not (Get-StartWithWindows)); & $refresh } 'Start with Windows' })
-  $miDisg.add_Click({ & $runAction {
+  $doDisguise = { & $runAction {
       Show-Step 'Click Yes on the Windows prompt. Setup then takes up to 2 minutes; please wait.'
       if (Start-DisguiseSetup) {   # throws with the reason if it fails
         Show-Step 'Applying the disguise...'
         if ((Get-Config).StealthOn) { [void](Set-TileDisguise $true) }
         'Tile disguise is set up.'
-      } else { throw 'Setup was cancelled or failed (see log).' } } 'Tile disguise setup' })
+      } else { throw 'Setup was cancelled or failed (see log).' } } 'Tile disguise setup' }
+  $miDisg.add_Click($doDisguise)
+
+  # ----- updates (Update.ps1) -----
+  $script:UpdateInfo = $null       # a newer release found by the last check
+  $script:UpdateTask = $null       # check running in the background (polled by the timer)
+  $script:NextUpdateCheck = (Get-Date).AddSeconds(90)   # first automatic check shortly after start
+  $script:RestartTray = $false
+  # shows the update and asks; installs + restarts on Yes
+  $offerUpdate = {
+    $u = $script:UpdateInfo
+    $notes = ($u.Notes -replace "`r", '').Trim()
+    if ($notes.Length -gt 700) { $notes = $notes.Substring(0, 700) + '...' }
+    $a = [System.Windows.Forms.MessageBox]::Show(
+      "A new version is available: $($u.Name)`n(this one: $Version)`n`n" + $(if ($notes) { "$notes`n`n" } else { '' }) +
+      "Install it now? Stealth Tether restarts by itself (about 10 s); Stealth stays as it is.",
+      'Stealth Tether update', 'YesNo', 'Question')
+    if ($a -ne 'Yes') { return }
+    $script:Silent = $false; $script:Peek = $false   # the update's own popups must show
+    & $runAction { Show-Step "Downloading $($u.Name)..."
+      $v = Install-Update $u
+      $script:RestartTray = $true
+      "Updated to v$v. Restarting Stealth Tether..." } 'Update'
+    if ($script:RestartTray) {
+      Wait-Ui 2000
+      $script:Popup.Hide(); $ni.Visible = $false; [System.Windows.Forms.Application]::Exit()
+    }
+  }
+  $miUpdNow.add_Click({
+    if ($script:Busy) { Show-Step 'Still working on the last step... please wait.'; return }
+    if (-not $script:UpdateInfo) {
+      & $runAction { Show-Step 'Checking for updates...'
+        $j = Wait-UpdateTask (Start-UpdateCheck) 30
+        $script:UpdateInfo = Read-UpdateCheck $j
+        $c = Get-Config; $c.LastUpdateCheck = (Get-Date).ToString('o'); Save-Config $c
+        if ($script:UpdateInfo) { Write-Log "Update available: $($script:UpdateInfo.Name) (v$($script:UpdateInfo.Version))"; $null }
+        else { "You have the newest version ($Version)." } } 'Update check'
+      if (-not $script:UpdateInfo) { return }
+      $script:Popup.Hide()
+    }
+    & $safe $offerUpdate 'Update' })
+  $miUpdAuto.add_Click({ & $safe { $c = Get-Config; $c.CheckUpdates = -not [bool]$c.CheckUpdates; Save-Config $c
+      Write-Log "Check for updates automatically: $(if ($c.CheckUpdates) {'on'} else {'off'})" } 'Check for updates' })
   $miLog.add_Click({ & $safe { if (Test-Path $script:LogPath) { Start-Process notepad.exe $script:LogPath } } 'Open log' })
   $miUninst.add_Click({
     if ($script:Busy) { Show-Step 'Still working on the last step... please wait.'; return }
@@ -619,6 +667,52 @@ function Start-Tray {
       & $refresh
       $cfg = Get-Config
       if (-not $cfg.StealthOn) { $script:ReconnectFails = 0 }
+      # A newer copy was installed while running (command line `update`, or the downloaded file run again):
+      # restart into it. Stealth stays as it is.
+      if ($script:EntryScript -eq $script:InstalledScript -and -not $script:Busy) {
+        $w = (Get-Item -LiteralPath $script:InstalledScript -ErrorAction SilentlyContinue).LastWriteTimeUtc
+        if ($null -eq $script:InstalledStamp) { $script:InstalledStamp = $w }
+        elseif ($w -and $w -ne $script:InstalledStamp) {
+          $script:InstalledStamp = $w
+          $hit = Select-String -LiteralPath $script:InstalledScript -Pattern "^\`$Version = '(.+)'" -ErrorAction SilentlyContinue | Select-Object -First 1
+          $nvText = if ($hit) { $hit.Matches[0].Groups[1].Value }
+          $nv = ConvertTo-AppVersion $nvText
+          $mine = ConvertTo-AppVersion $Version
+          if ($nv -and $mine -and $nv -gt $mine) {
+            Write-Log "A newer version (v$nvText) was installed: restarting into it"
+            $script:RestartTray = $true
+            $script:Popup.Hide(); $ni.Visible = $false; [System.Windows.Forms.Application]::Exit()
+            return
+          }
+        }
+      }
+      # Updates: a background check at most once a day; the popup is shown once per new version
+      if ($script:UpdateTask -and $script:UpdateTask.IsCompleted) {
+        $t = $script:UpdateTask; $script:UpdateTask = $null
+        try {
+          if ($t.IsFaulted) { throw $t.Exception.GetBaseException() }
+          if ($t.IsCanceled) { throw 'cancelled' }
+          $script:UpdateInfo = Read-UpdateCheck $t.Result
+          $c = Get-Config; $c.LastUpdateCheck = (Get-Date).ToString('o')
+          if ($script:UpdateInfo) {
+            Write-Log "Update available: $($script:UpdateInfo.Name) (v$($script:UpdateInfo.Version))"
+            if ($c.UpdateNotified -ne $script:UpdateInfo.Version -and -not $script:Silent -and -not $script:Busy) {
+              $c.UpdateNotified = $script:UpdateInfo.Version
+              Show-Step "Update available: $($script:UpdateInfo.Name). To install it: tray menu > Updates." -Done
+            }
+          }
+          Save-Config $c
+          $script:NextUpdateCheck = (Get-Date).AddHours(24)
+        } catch {
+          Write-Log "Update check failed: $($_.Exception.Message) (next try in 1 h)"
+          $script:NextUpdateCheck = (Get-Date).AddHours(1)
+        }
+      } elseif (-not $script:UpdateTask -and $cfg.CheckUpdates -and -not $script:Busy -and (Get-Date) -ge $script:NextUpdateCheck) {
+        $last = $null
+        if ($cfg.LastUpdateCheck) { try { $last = [datetime]$cfg.LastUpdateCheck } catch { } }
+        if ($last -and $last -le (Get-Date) -and ((Get-Date) - $last).TotalHours -lt 24) { $script:NextUpdateCheck = $last.AddHours(24) }
+        else { $script:NextUpdateCheck = (Get-Date).AddHours(1); $script:UpdateTask = Start-UpdateCheck }
+      }
       # Dark/light switched while Stealth is ON: the disguise colors are fixed values picked for the theme at the
       # time they're applied, so re-apply them (the task rebuilds them for the new theme; the network is already
       # hidden, so no adapter restart and no internet drop).
@@ -690,11 +784,42 @@ function Start-Tray {
   if (-not (Get-Config).PhoneAddress) { [void](Resolve-Phone) }
   & $refresh
   Write-Log "Tray started (v$Version)"
+
+  # Just updated: say so, and if this version also changed the disguise, offer that now (the admin part, one Windows
+  # prompt). In Silent mode nothing is shown; the menu then says "Update tile disguise".
+  $c = Get-Config
+  if ($c.UpdatedFrom) {
+    Write-Log "Updated from v$($c.UpdatedFrom)"
+    $c.UpdatedFrom = $null; Save-Config $c
+    $once = New-Object System.Windows.Forms.Timer
+    $once.Interval = 1500
+    $once.add_Tick({ param($s) $s.Stop(); $s.Dispose()
+      & $safe {
+        if ($script:Silent) { return }
+        Show-Step "Stealth Tether is updated (v$Version)." -Done
+        if ((Get-DisguiseState) -ne 'old') { return }
+        Wait-Ui 2500
+        $a = [System.Windows.Forms.MessageBox]::Show(
+          "This update also improves the tile disguise (the part that needs admin rights).`n`n" +
+          "Update the disguise now? Windows asks once for permission; it takes up to 2 minutes.`n`n" +
+          "If you choose No, you can do it later: tray menu > Update tile disguise.",
+          'Stealth Tether update', 'YesNo', 'Question')
+        if ($a -eq 'Yes') { & $doDisguise }
+        else { Write-Log 'After update: disguise update postponed' }
+      } 'After update' })
+    $once.Start()
+  }
   [System.Windows.Forms.Application]::Run()
   $timer.Stop(); $ni.Dispose()
-  if ($script:Hotkey) { $script:Hotkey.Dispose() }
-  $script:Mutex.ReleaseMutex()
-  Write-Log 'Tray exited'
+  if ($script:Hotkey) { $script:Hotkey.Dispose() }   # frees the shortcut + the "show icon" event for the next instance
+  try { $script:Mutex.ReleaseMutex() } catch { }
+  $script:Mutex.Dispose()
+  if ($script:RestartTray) {
+    # after an update: start the new version (the mutex is free now, so it doesn't just signal this one and quit)
+    $l = Get-LaunchArgs $script:InstalledScript
+    Start-Process -FilePath $l.Target -ArgumentList $l.Args -WorkingDirectory $script:InstallDir
+    Write-Log 'Tray exited (restarting into the new version)'
+  } else { Write-Log 'Tray exited' }
 }
 
 # ---------------- entry ----------------
@@ -707,6 +832,9 @@ function Invoke-Main([string]$Action) {
     'status'    { Get-StatusText }
     'phones'    { Get-NapPhones | Format-Table -AutoSize | Out-String }
     'install'   { Install-App $script:EntryScript; Start-Process $script:DesktopLnk; 'Installed. Shortcuts: Start menu + Desktop.' }
+    'update'    { $u = Read-UpdateCheck (Wait-UpdateTask (Start-UpdateCheck) 30)
+                  if (-not $u) { "No update: v$Version is the newest." }
+                  else { $v = Install-Update $u; "Updated to v$v. A running tray icon restarts into it within a few seconds." } }
     'uninstall' { Uninstall-App; 'Uninstalled.' }
     'uninstall-all' { Uninstall-App -AlsoWindhawk; 'Uninstalled (Windhawk too).' }
     # --- tile disguise ---
@@ -720,6 +848,6 @@ function Invoke-Main([string]$Action) {
     'disguise-apply-off' { Set-DisguiseSettings $false }   # run by the elevated scheduled task
     'disguise-on'        { Set-TileDisguise $true }
     'disguise-off'       { Set-TileDisguise $false }
-    default     { "Unknown action '$Action'. Use: tray | on | off | status | phones | install | uninstall | setup-disguise | remove-disguise | disguise-on | disguise-off" }
+    default     { "Unknown action '$Action'. Use: tray | on | off | status | phones | install | update | uninstall | setup-disguise | remove-disguise | disguise-on | disguise-off" }
   }
 }

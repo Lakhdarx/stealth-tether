@@ -2,7 +2,7 @@
 
 ## Build
 `.\build.ps1` concatenates `src\*.cs` (each wrapped in `Add-Type`), the gzip+base64 mod source, `src\Core.ps1`,
-`src\Disguise.ps1` and `src\App.ps1` into `dist\StealthTether.ps1`, then parses it to catch syntax errors.
+`src\Disguise.ps1`, `src\Update.ps1` and `src\App.ps1` into `dist\StealthTether.ps1`, then parses it to catch syntax errors.
 
 It also stamps `$DisguiseVersion`, a fingerprint of the code the protected disguise copy runs (C#, Core, Disguise,
 mod). The tray offers "Update tile disguise" only when that changes, not after every app update.
@@ -12,6 +12,27 @@ mod). The tray offers "Update tile disguise" only when that changes, not after e
 setup doesn't need to compile). If you develop from a **packaged (MSIX) app** (for example the Claude desktop app),
 start these through Explorer: Windows redirects AppData writes from packaged apps to the package's private storage,
 so an install made from there is invisible to your own shortcuts.
+
+## Releases and updates
+The app updates itself from GitHub releases (`src\Update.ps1`): it reads
+`https://api.github.com/repos/Lakhdarx/stealth-tether/releases/latest`, and installs only a `StealthTether.ps1` whose
+`StealthTether.ps1.sig` (RSA-SHA256, base64) matches the public key embedded in `Update.ps1` and whose own `$Version`
+is newer than the running one.
+
+Publish a release:
+```powershell
+.\tools\publish-release.ps1 -Title 'Stealth Tether 1.1' -NotesFile notes.md            # build + sign, check dist\
+.\tools\publish-release.ps1 -Title 'Stealth Tether 1.1' -NotesFile notes.md -Publish   # + gh release create v<version>
+```
+- The private key is `private\release-signing-key.xml` (git-ignored). **Keep a backup** somewhere safe and private: without
+  it, installed copies can't be updated any more (a new key would need a manual reinstall by every user). Never
+  commit or share it.
+- Mark nothing as "pre-release": the API's "latest" skips pre-releases and drafts.
+- After publishing, install the release build on your own PC too (a local build with a later time of day would
+  otherwise count as "newer" than the release).
+- Testing against a fake release: put `"UpdateApi": "http://127.0.0.1:8765/latest.json"` in `config.json` and serve a
+  JSON with `tag_name` + the two assets (`python -m http.server 8765 --bind 127.0.0.1`). The signature check still
+  applies.
 
 ## The Windhawk mod
 - `tools\make-patched-styler.ps1` regenerates `src\mod\stealth-tether-styler.wh.cpp` from the original

@@ -50,6 +50,11 @@ shows that (honestly) as usual.
   disappears. **Ctrl + Alt + Shift + S** shows the icon again (press again to hide it), and so does opening Stealth
   Tether again from the Desktop or Start menu. With Start with Windows, the app starts already hidden after a
   restart. Popups come back with Stealth OFF or when you untick Silent mode.
+- **Updates** (on by default): once a day the app checks GitHub for a new release and tells you once ("Update
+  available"). Nothing installs by itself: tray menu > **Updates** > **Install update** downloads it, checks that it
+  is signed by Stealth Tether (a file that isn't signed with the project's key is refused), replaces the app and
+  restarts it (Stealth stays as it is). No admin needed. If the new version also changes the tile disguise, it then
+  asks "Update the disguise now?" (one Windows prompt).
 - **Remembers and restores** Wi-Fi, Bluetooth, the Bluetooth tray icon and the phone link exactly as they were.
 - **Portable**: one PowerShell file, nothing to compile on the target PC; no unsigned .exe, so Smart App Control
   (which stays ON) doesn't block it.
@@ -69,7 +74,15 @@ shows that (honestly) as usual.
 3. Right-click `StealthTether.ps1` > **Run with PowerShell**. It installs itself for your user
    (`%LOCALAPPDATA%\StealthTether`), adds Desktop and Start menu shortcuts, and starts the tray icon.
 4. Tray menu > **Set up tile disguise...** (installs Windhawk if needed; one Windows prompt).
-   After an app update that changes the disguise, the menu says **Update tile disguise...** (one prompt again).
+   After an app update that changes the disguise, the app asks to update it, and the menu says
+   **Update tile disguise...** until you do (one prompt again).
+
+Later versions come through the app itself (tray menu > **Updates**); no need to download them again.
+
+**Update vs. Set up tile disguise**: *Update* replaces the app in your user folder (no admin). *Set up tile
+disguise* is the admin part: Windhawk + our mod, the protected copy in Program Files and the two scheduled tasks that
+let Stealth ON/OFF work without prompts. You need it once; an update only asks for it again when the disguise itself
+changed.
 
 ## Tray menu
 | Item | What it does |
@@ -79,12 +92,14 @@ shows that (honestly) as usual.
 | Auto-reconnect | reconnect by itself when the phone link drops |
 | Start with Windows | start the tray icon at sign-in |
 | Silent mode (no popups) | hide the icon and every popup while Stealth is ON (see Features) |
-| Set up / Update tile disguise... | one-time admin setup of the disguise |
+| Set up / Update tile disguise... | one-time admin setup of the disguise (Windhawk, mod, scheduled tasks; one Windows prompt) |
+| Updates | **Check for updates now** / **Install update** (when one is found), **Check automatically (once a day)**, and this version's number |
 | Open log | `%APPDATA%\StealthTether\log.txt` |
 | Uninstall / clean up... | turns Stealth OFF, removes everything (one prompt), optionally Windhawk too |
 | Exit | turns everything off and closes the app. While Stealth is ON it asks first ("Turn off and exit" / Cancel), then turns Stealth OFF (everything back to how it was) and closes. To keep Stealth running without the icon, use Silent mode instead |
 
-Command line: `powershell -ExecutionPolicy Bypass -File StealthTether.ps1 [tray|on|off|status|phones|install|uninstall]`
+Command line: `powershell -ExecutionPolicy Bypass -File StealthTether.ps1 [tray|on|off|status|phones|install|update|uninstall]`
+(`update` installs the newest signed release; a running tray icon restarts into it by itself)
 
 ## How it works (short)
 - **Radios**: Wi-Fi/Bluetooth through WinRT.
@@ -111,8 +126,10 @@ More: [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) · [DECISIONS.md](DECISIONS.m
 |---|---|
 | `src\Core.ps1`, `src\*.cs` | radios, phone discovery, connect/disconnect, status popup |
 | `src\Disguise.ps1` | Windhawk + disguise rules + network-list hiding (admin parts) |
+| `src\Update.ps1` | update check, download, signature check |
 | `src\App.ps1` | tray app, Stealth ON/OFF, auto-reconnect, install/uninstall |
 | `src\mod\stealth-tether-styler.wh.cpp` | our Windhawk mod |
+| `tools\publish-release.ps1` | build + sign + publish a release (needs the private signing key) |
 
 ## Limits
 - The disguise depends on Windhawk and on Windows' internal layouts; a Windows update can break parts of it (they

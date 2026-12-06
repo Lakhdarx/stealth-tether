@@ -33,6 +33,14 @@ traffic still flows. Side effect: apps that ask Windows "am I online?" may say o
 ## Quick Settings tile disguise
 See [TILE-DISGUISE.md](TILE-DISGUISE.md).
 
+## Updates
+Once a day (and from the tray menu) the tray asks GitHub for the latest release, in the background. A release carries
+`StealthTether.ps1` and `StealthTether.ps1.sig`, an RSA-SHA256 signature made with a private key that only the
+developer has. The app installs the download only if the signature matches the public key built into it and the
+file's own version is newer, so neither a changed file nor an older signed release can be slipped in. It then
+replaces `%LOCALAPPDATA%\StealthTether\StealthTether.ps1` (the old one is kept as `.previous`), restarts the tray,
+and if the disguise fingerprint changed, offers the disguise update (admin, one prompt). It never installs by itself.
+
 ## Why one PowerShell file and not an .exe
 Smart App Control blocks unsigned, unknown executables, and turning it off is permanent. Scripts created or
 unblocked on the PC run normally, and Add-Type compiles the C# parts in memory. Gotchas:

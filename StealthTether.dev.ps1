@@ -7,5 +7,6 @@ $script:EntryScript = $PSCommandPath
 . (Join-Path $PSScriptRoot 'src\Load-Core.ps1')
 . (Join-Path $PSScriptRoot 'src\Core.ps1')
 . (Join-Path $PSScriptRoot 'src\Disguise.ps1')
+. (Join-Path $PSScriptRoot 'src\Update.ps1')
 . (Join-Path $PSScriptRoot 'src\App.ps1')
 Invoke-Main $Action

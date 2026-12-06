@@ -40,6 +40,9 @@
 - [ ] Elevated runs compile the C# parts with Add-Type, which uses the user's TEMP folder. Low risk (short window),
   but the elevated tasks could load precompiled types instead.
 - [x] **Silent mode**: built and fully tested 2026-12-05 with the user, incl. the new Exit and a real reboot (docs/TEST-REPORT.md).
+- [x] **Updates**: built 2026-12-06 (signed GitHub releases, daily check, no admin). Tested with a fake local
+  release and the command line. Still to click once for real: tray menu > Updates > Install update, with the first
+  real release after v1.0.
 - [ ] **Discuss: auto-reconnect cooldowns** (user, 2026-12-05, discuss later, don't change yet). Today 30 s after a drop,
   then 20 s, 1, 2, 4 min, then every 5 min (`Get-ReconnectWait`). In the Silent mode test, tethering came back on but
   the reconnect waited ~4 min for the next retry.

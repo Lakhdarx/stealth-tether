@@ -101,6 +101,15 @@ Real tray, clicks on the tray icon, screenshots of the clock area, log checked a
 - The harmless "Timer error: No MSFT_NetIPInterface objects..." at Stealth OFF (adapter vanishing mid-check) is no
   longer logged.
 
+## 2026-12-06 15:10-15:15, updater (v2026.12.06.1700 -> 1701, fake release on 127.0.0.1)
+- Function tests: same version = no update; tampered file = refused ("not signed"), installed copy untouched; good
+  release = installed, `.previous` kept; older signed file under a newer tag = refused; 404 = error, nothing changed;
+  real GitHub API reachable (404 while the repository was private). PASS
+- Real tray: found the update 93 s after start ("Update available" popup). `StealthTether.ps1 update` installed it
+  (signature OK); the running tray noticed within 5 s, restarted itself into 1701 and logged "Updated from". Stealth
+  stayed ON. PASS
+- Not clicked yet: tray menu > Updates > Install update (needs right-click on the tray icon; same install code).
+
 ## Not covered yet (needs the user)
 - Uninstall / clean up end to end (Windows prompts), and uninstall that also removes Windhawk.
 - Fresh-PC first run; Start with Windows after a reboot.

@@ -15,7 +15,7 @@ Or from a terminal: `powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA
 
 | Change | Where | How to undo by hand |
 |---|---|---|
-| Installed copy of the app | `%LOCALAPPDATA%\StealthTether\` | Delete the folder |
+| Installed copy of the app (+ `StealthTether.ps1.previous`, kept by an update) | `%LOCALAPPDATA%\StealthTether\` | Delete the folder |
 | Shortcuts | Desktop + Start menu "Stealth Tether.lnk" | Delete them |
 | Start with Windows (only if ticked) | Startup folder "Stealth Tether.lnk" (`shell:startup`) | Delete it, or untick in the menu |
 | Settings + log | `%APPDATA%\StealthTether\` (config.json, log.txt) | Delete the folder |
@@ -32,4 +32,5 @@ Or from a terminal: `powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA
 ## Not changed
 - Smart App Control: untouched (still ON)
 - Execution policy: untouched (the shortcut uses `-ExecutionPolicy Bypass` for that one process only)
+- Updates: only download from GitHub (once a day, or when you click) and replace the installed copy; no admin
 - Admin rights are only used by the Windhawk installer and the one-time tile disguise setup (each with a Windows prompt)
