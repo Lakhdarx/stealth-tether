@@ -92,6 +92,15 @@ Real tray, clicks on the tray icon, screenshots of the clock area, log checked a
 | New Exit (user, 16:23) | Exit > Cancel: nothing changed. Exit > Turn off and exit: Stealth OFF (Bluetooth back off), then the app closed. PASS |
 | Real reboot, Stealth ON + Silent mode + Start with Windows (user, 16:24-16:29) | after sign-in the app started hidden (16:26:14), no icon, no popups; phone link back by itself 20 s later; internet through the phone; the shortcut brought the green icon back. PASS |
 
+## 2026-12-06 14:42-14:53, light mode (v2026.12.06.1449)
+- Stealth ON in light mode: Quick Settings tile and Settings > Bluetooth & devices look like real Bluetooth off (user
+  screenshots). PASS
+- Theme switched while Stealth ON: light -> dark (script, 14:50) and dark -> light (user, in Settings, 14:52): the tray
+  noticed within ~10 s and re-applied the disguise with the new theme's colors (mod settings checked); phone link stayed
+  up; user checked both on screen. PASS
+- The harmless "Timer error: No MSFT_NetIPInterface objects..." at Stealth OFF (adapter vanishing mid-check) is no
+  longer logged.
+
 ## Not covered yet (needs the user)
 - Uninstall / clean up end to end (Windows prompts), and uninstall that also removes Windhawk.
 - Fresh-PC first run; Start with Windows after a reboot.

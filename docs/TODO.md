@@ -5,8 +5,9 @@
   - PAN adapter description "*Personal Area Network*" (Core.ps1, Disguise.ps1)
   - Settings page disguise: status texts ("Connected", "Not connected", "Bluetooth is turned off", ...), "Connect"
   - Disguise: tile names `AutomationProperties.Name=Bluetooth` and the label text "Bluetooth" (disguise-styles.json)
-- [ ] **Light mode** (all work so far was tuned in dark mode). Rework and test everything in light mode: the Quick
-  Settings tile (the user says it differs in light mode) and the Settings page disguise (switch colors: light values are Windows' standard ones, untested).
+- [x] **Light mode**: done 2026-12-06. The light colors were right (user checked the tile and the Settings page).
+  Switching dark/light while Stealth is ON now re-applies the colors (tray checks every 5 s; no adapter restart);
+  tested both ways, user checked on screen. Not supported: high-contrast themes.
 - [x] **Drop airplane mode** (user idea, 2026-12-04 21:46): done 2026-12-05 (v2026.12.05.1445), Stealth no longer
   touches it; the user checked that Windows still looks fully offline.
 - [ ] **Task Manager** (postponed 2026-12-04, and again 2026-12-05: "a bit of work"): Performance tab shows "Bluetooth PAN" with the IP address during

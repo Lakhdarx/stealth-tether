@@ -420,6 +420,7 @@ function Start-Tray {
   $script:DownCount = 0
   $script:LastReconnect = [datetime]::MinValue
   $script:ReconnectFails = 0
+  $script:LastDark = $null   # Windows dark/light mode seen by the last timer tick
 
   $refresh = {
     $cfg = Get-Config
@@ -618,6 +619,19 @@ function Start-Tray {
       & $refresh
       $cfg = Get-Config
       if (-not $cfg.StealthOn) { $script:ReconnectFails = 0 }
+      # Dark/light switched while Stealth is ON: the disguise colors are fixed values picked for the theme at the
+      # time they're applied, so re-apply them (the task rebuilds them for the new theme; the network is already
+      # hidden, so no adapter restart and no internet drop).
+      $dark = Test-DarkMode
+      if ($null -eq $script:LastDark) { $script:LastDark = $dark }
+      elseif ($dark -ne $script:LastDark -and -not $script:Busy) {
+        $script:LastDark = $dark
+        if ($cfg.StealthOn) {
+          Write-Log "Windows switched to $(if ($dark) {'dark'} else {'light'}) mode: re-applying the disguise colors"
+          $script:Busy = $true
+          try { [void](Set-TileDisguise $true) } finally { $script:Busy = $false }
+        }
+      }
       if ($cfg.StealthOn -and $cfg.AutoReconnect -and -not $script:Busy) {
         if ((Get-PanStatus).Up) { $script:DownCount = 0; $script:ReconnectFails = 0 }
         else {
@@ -663,7 +677,12 @@ function Start-Tray {
           }
         }
       }
-    } catch { Write-Log "Timer error: $_" }
+    } catch {
+      # The phone's network adapter can vanish between two lines of a check (Stealth OFF restarts it, the phone link
+      # drops): Get-NetIPConfiguration then throws "No MSFT_NetIPInterface objects found" (2026-12-06 14:45).
+      # Harmless, the next tick (5 s) checks again, so don't log it as an error.
+      if ("$_" -notmatch 'MSFT_NetIPInterface|MSFT_NetAdapter') { Write-Log "Timer error: $_" }
+    }
   })
   $timer.Start()
 

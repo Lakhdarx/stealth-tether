@@ -110,7 +110,8 @@ unchanged (just add it to Include). Lessons:
   `OnContentPresenter` Content=Off; `Grid#SwitchKnob` Margin=-20.8,0,0,0; `Rectangle#SwitchKnobBounds`
   Fill #19000000, Stroke #8BFFFFFF, StrokeThickness=1; `Border#SwitchKnobOn` Background #C5FFFFFF, BorderThickness=0,
   Width/Height=12, CornerRadius=6. Those are Windows' ControlAltFillColorSecondary / ControlStrongStrokeColorDefault /
-  TextFillColorSecondary. Light mode needs the light values; other scalings should be re-checked (the 0.8 nudge).
+  TextFillColorSecondary. Light mode uses Windows' light values (checked by the user 2026-12-06); the tray re-applies the
+  styles when Windows switches dark/light during Stealth ON. Other scalings should be re-checked (the 0.8 nudge).
 - `Remove-ItemProperty -Name 'controlStyles[0].target'` silently does nothing ([0] is a wildcard); use .NET
   `RegistryKey.DeleteValue`.
 

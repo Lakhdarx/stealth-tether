@@ -56,8 +56,8 @@ shows that (honestly) as usual.
 - **Fully reversible**: Uninstall / clean up removes everything it added ([UNDO.md](UNDO.md)).
 
 ## Requirements
-- Windows 11 (tested on build 26300, English UI, dark mode; see [docs/TODO.md](docs/TODO.md) for other languages
-  and light mode)
+- Windows 11 (tested on build 26300, English UI, dark and light mode, any accent color; see
+  [docs/TODO.md](docs/TODO.md) for other languages)
 - A phone with **Bluetooth tethering**, paired with the PC once
 - For the disguise (Quick Settings and Settings): [Windhawk](https://windhawk.net) (the app offers to install it)
   and one admin prompt for the one-time setup
@@ -117,7 +117,9 @@ More: [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) · [DECISIONS.md](DECISIONS.m
 ## Limits
 - The disguise depends on Windhawk and on Windows' internal layouts; a Windows update can break parts of it (they
   then simply look normal again).
-- English Windows and dark mode only for now.
+- English Windows only for now.
+- Dark and light mode both work, also when you switch while Stealth is ON (the colors follow within ~10 s).
+  High-contrast themes are not supported (the disguise would look wrong there).
 
 ## License and credits
 GPL-3.0 ([LICENSE](LICENSE)).
