@@ -382,6 +382,12 @@ function Set-StartWithWindows([bool]$On) {
 }
 
 function Uninstall-App([switch]$AlsoWindhawk) {
+  # From the command line: close a running tray first (otherwise it kept running from the deleted folder, kept that
+  # folder from being removed, and its auto-reconnect could reconnect the phone during Stealth OFF; test 2026-12-07).
+  $others = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains($script:InstallDir) })
+  foreach ($p in $others) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+  if ($others.Count) { Write-Log "Closed the running tray ($($others.Count) process) before uninstalling"; Start-Sleep -Milliseconds 500 }
   if ((Get-Config).StealthOn) {
     Show-Step 'Turning Stealth OFF and restoring your settings...'
     try { Disable-Stealth } catch { Write-Log "Disable during uninstall failed: $_" }

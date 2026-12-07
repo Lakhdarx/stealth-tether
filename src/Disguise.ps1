@@ -309,10 +309,15 @@ function Install-Windhawk {
   $sig = Get-AuthenticodeSignature $exe
   if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Maltsev') { throw "Windhawk installer signature not valid: $($sig.Status) $($sig.SignerCertificate.Subject)" }
   Write-Log "Installing Windhawk $($rel.tag_name) (silent)..."
-  Start-Process $exe -ArgumentList '/S' -Wait
-  for ($i = 0; $i -lt 600 -and -not (Test-Path "$script:WhDir\windhawk.exe"); $i++) { Start-Sleep 2 }
+  # Not Start-Process -Wait: that also waits for everything the installer starts, and it hung for hours once
+  # (2026-12-07, after an uninstall with Windhawk). Wait for the installer itself, at most 20 minutes in all.
+  $p = Start-Process $exe -ArgumentList '/S' -PassThru
+  $end = (Get-Date).AddMinutes(20)
+  while (-not $p.HasExited -and (Get-Date) -lt $end) { Start-Sleep 2 }
   # the silent installer can return before it's done
-  while (Get-Process windhawk_setup -ErrorAction SilentlyContinue) { Start-Sleep 2 }
+  while ((Get-Process windhawk_setup -ErrorAction SilentlyContinue) -and (Get-Date) -lt $end) { Start-Sleep 2 }
+  for ($i = 0; $i -lt 15 -and -not (Test-Path "$script:WhDir\windhawk.exe"); $i++) { Start-Sleep 2 }
+  if (Get-Process windhawk_setup -ErrorAction SilentlyContinue) { Write-Log 'Windhawk installer still running after 20 minutes' }
   Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue   # the downloaded installer
   if (-not (Test-Path "$script:WhDir\windhawk.exe")) { throw 'Windhawk install failed' }
 }
@@ -412,7 +417,12 @@ function Install-StylerMod {
   # runtime libs next to the mod DLL (same as the UI's copyCompilerLibs)
   foreach ($pair in @(@('libc++.dll', 'libc++.whl'), @('libunwind.dll', 'libunwind.whl'), @('windhawk-mod-shim.dll', 'windhawk-mod-shim.dll'))) {
     $from = "$compiler\x86_64-w64-mingw32\bin\$($pair[0])"; $to = "$modsDir\$($pair[1])"
-    if (-not (Test-Path $to) -or (Get-Item $to).LastWriteTime -ne (Get-Item $from).LastWriteTime) { Copy-Item $from $to -Force }
+    if (-not (Test-Path $to) -or (Get-Item $to).LastWriteTime -ne (Get-Item $from).LastWriteTime) {
+      # one that other mods have loaded can't be replaced (Windhawk reinstalled with the user's mods kept,
+      # 2026-12-08); the existing copy works, so keep it
+      try { Copy-Item $from $to -Force -ErrorAction Stop }
+      catch { if (Test-Path $to) { Write-Log "$($pair[1]) is in use by other mods, kept the existing copy" } else { throw } }
+    }
   }
 
   # register, then remove our other builds (blocked or older; a file still in use is left alone)
@@ -454,7 +464,7 @@ function Remove-OldStylerMod {
   $lib = (Get-ItemProperty $k).LibraryFileName
   Set-ItemProperty $k -Name Disabled -Value 1 -Type DWord; Start-Sleep 3
   Remove-Item $k -Recurse -Force -ErrorAction SilentlyContinue
-  Get-ChildItem "$env:ProgramData\Windhawk\Engine\Mods\64" -Filter "$($script:OldModId)_*.dll" -ErrorAction SilentlyContinue | ForEach-Object { Remove-Item $_.FullName -ErrorAction SilentlyContinue }
+  Remove-ModDlls $script:OldModId
   Remove-Item "$env:ProgramData\Windhawk\ModsSource\$script:OldModId.wh.cpp" -ErrorAction SilentlyContinue
   Write-Log "Old styler mod removed ($lib)"
 }
@@ -524,6 +534,37 @@ function Install-Disguise([string]$SourceScript, [string[]]$PhoneNames) {
   Write-Log 'Tile disguise set up.'
 }
 
+# Admin. Asks Windows to delete a file that's in use at the next restart. $true if that worked.
+function Remove-AtRestart([string]$Path) {
+  if (-not ('StealthTether.DelayDelete' -as [type])) {
+    Add-Type -Namespace StealthTether -Name DelayDelete -MemberDefinition @"
+[System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+public static extern bool MoveFileEx(string existing, string newName, int flags);
+"@
+  }
+  # [NullString]::Value, not $null: PowerShell passes $null to a string parameter as "", which MoveFileEx rejects
+  [StealthTether.DelayDelete]::MoveFileEx($Path, [NullString]::Value, 4)   # 4 = MOVEFILE_DELAY_UNTIL_REBOOT
+}
+
+# Deletes a mod's compiled DLLs. One still loaded in a shell process (Quick Settings, Start / notifications,
+# Settings) is freed by restarting those processes, which Windows starts again by itself; if it still can't be
+# deleted, Windows deletes it at the next restart instead.
+function Remove-ModDlls([string]$Id) {
+  $dir = "$env:ProgramData\Windhawk\Engine\Mods\64"
+  $get = { @(Get-ChildItem $dir -Filter "$($Id)_*.dll" -ErrorAction SilentlyContinue) }
+  foreach ($f in & $get) { Remove-Item $f.FullName -Force -ErrorAction SilentlyContinue }
+  if ((& $get).Count -eq 0) { return }
+  Get-Process ShellHost, ShellExperienceHost, SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Seconds 2
+  foreach ($f in & $get) { Remove-Item $f.FullName -Force -ErrorAction SilentlyContinue }
+  $left = & $get
+  if ($left.Count -eq 0) { Write-Log 'Mod file removed (after restarting Quick Settings)'; return }
+  foreach ($f in $left) {
+    if (Remove-AtRestart $f.FullName) { Write-Log "Mod file in use, deleted at the next restart: $($f.Name)" }
+    else { Write-Log "Mod file in use and could not be removed: $($f.Name)" }
+  }
+}
+
 function Uninstall-Disguise {
   if (-not (Test-IsAdmin)) { throw 'Removing the disguise needs admin.' }
   try { Set-InternetLockBinding $false } catch { Write-Log "Internet unlock failed: $_" }   # before the file list goes
@@ -534,11 +575,15 @@ function Uninstall-Disguise {
     foreach ($n in @($script:TaskOn, $script:TaskOff, $script:TaskLock, $script:TaskUnlock)) { try { $f.DeleteTask($n, 0) } catch { } }
     $svc.GetFolder('\').DeleteFolder($script:TaskFolder.Trim('\'), 0)
   } catch { }
-  $lib = (Get-ItemProperty $script:WhModsKey -ErrorAction SilentlyContinue).LibraryFileName
+  # Disable the mod first so Windhawk unloads it (removing the key alone left the DLL loaded in
+  # ShellExperienceHost.exe, so it couldn't be deleted; uninstall test 2026-12-07).
+  if (Test-Path $script:WhModsKey) {
+    Set-ItemProperty $script:WhModsKey -Name Disabled -Value 1 -Type DWord -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 3
+  }
   Remove-Item $script:WhModsKey -Recurse -Force -ErrorAction SilentlyContinue
-  if ($lib) { Remove-Item "$env:ProgramData\Windhawk\Engine\Mods\64\$lib" -ErrorAction SilentlyContinue }
   Remove-Item "$env:ProgramData\Windhawk\ModsSource\$script:ModId.wh.cpp" -ErrorAction SilentlyContinue
-  Get-ChildItem "$env:ProgramData\Windhawk\Engine\Mods\64" -Filter "$($script:ModId)_*.dll" -ErrorAction SilentlyContinue | ForEach-Object { Remove-Item $_.FullName -ErrorAction SilentlyContinue }
+  Remove-ModDlls $script:ModId
   try { Remove-OldStylerMod } catch { Write-Log "Old styler mod removal failed: $_" }
   Remove-Item $script:PfDir -Recurse -Force -ErrorAction SilentlyContinue
   Write-Log 'Tile disguise removed.'
@@ -554,17 +599,50 @@ function Get-OtherWindhawkMods {
 function Uninstall-Windhawk {
   if (-not (Test-IsAdmin)) { throw 'Removing Windhawk needs admin.' }
   $un = "$script:WhDir\uninstall.exe"
-  if (-not (Test-Path $un)) { Write-Log 'Windhawk is not installed.'; return }
+  if (-not (Test-Path "$script:WhDir\windhawk.exe") -and -not (Test-Path $un)) { Write-Log 'Windhawk is not installed.'; return }
   $others = Get-OtherWindhawkMods
   Write-Log 'Uninstalling Windhawk...'
-  Start-Process $un -ArgumentList '/S' -Wait
-  # the NSIS uninstaller copies itself to a temp file and returns early: wait until Windhawk is really gone
-  for ($i = 0; $i -lt 90 -and (Test-Path "$script:WhDir\windhawk.exe"); $i++) { Start-Sleep 2 }
-  if (Test-Path "$script:WhDir\windhawk.exe") { throw 'Windhawk uninstall did not finish within 3 minutes.' }
+  # Stop it first: once (2026-12-08) its uninstaller removed everything else but left the service running, so
+  # windhawk.exe couldn't be deleted (and the uninstall waited 3 minutes, then failed).
+  $stopWh = {
+    # a service already marked for deletion throws "Cannot open Windhawk service" even with SilentlyContinue
+    try { Stop-Service windhawk -Force -ErrorAction Stop } catch { }
+    try { Get-Process windhawk -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction Stop } catch { }
+  }
+  & $stopWh
+  if (Test-Path $un) {
+    $p = Start-Process $un -ArgumentList '/S' -PassThru
+    # the NSIS uninstaller copies itself to a temp file and returns early: wait until Windhawk is really gone
+    for ($i = 0; $i -lt 90 -and (Test-Path "$script:WhDir\windhawk.exe"); $i++) {
+      Start-Sleep 2
+      if ($i % 5 -eq 4) { & $stopWh }   # in case it was started again meanwhile
+    }
+  }
+  # whatever the uninstaller left (or no uninstaller at all, after a half-finished uninstall): remove it ourselves
+  if (Test-Path "$script:WhDir\windhawk.exe") {
+    & $stopWh
+    try { & sc.exe delete windhawk | Out-Null } catch { }
+    Start-Sleep 1
+    Remove-Item 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Windhawk' -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Windhawk.lnk" -Force -ErrorAction SilentlyContinue
+  }
+  if (Test-Path $script:WhDir) {
+    Remove-Item $script:WhDir -Recurse -Force -ErrorAction SilentlyContinue
+    # Windhawk's engine DLL (even after its own uninstaller) stays loaded in running programs until they close:
+    # Windows deletes it, then the emptied folders, at the next restart
+    $left = @(Get-ChildItem $script:WhDir -Recurse -File -Force -ErrorAction SilentlyContinue)
+    if ($left.Count) {
+      $queued = @($left | Where-Object { Remove-AtRestart $_.FullName }).Count
+      $dirs = @(Get-ChildItem $script:WhDir -Recurse -Directory -Force -ErrorAction SilentlyContinue | Sort-Object { $_.FullName.Length } -Descending)
+      foreach ($d in $dirs) { [void](Remove-AtRestart $d.FullName) }
+      [void](Remove-AtRestart $script:WhDir)
+      Write-Log "Windhawk removed; $($left.Count) file(s) still in use, $queued of them deleted at the next restart"
+    }
+  }
+  if (Test-Path "$script:WhDir\windhawk.exe") { throw 'Windhawk could not be removed (windhawk.exe is still in use).' }
   if ($others.Count -eq 0) {
     Remove-Item "$env:ProgramData\Windhawk" -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item 'HKLM:\SOFTWARE\Windhawk' -Recurse -Force -ErrorAction SilentlyContinue
-    Remove-Item $script:WhDir -Recurse -Force -ErrorAction SilentlyContinue
   }
   Write-Log 'Windhawk uninstalled.'
 }

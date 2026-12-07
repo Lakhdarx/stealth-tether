@@ -42,8 +42,34 @@
   and says "Waiting for <phone> to get ready..." meanwhile. Not yet seen in a real Stealth ON.
 - [x] ~~"Update tile disguise" after every app update~~: fixed 2026-12-04, compares a disguise-only fingerprint.
 - [ ] **Tests left after the 2026-12-04 session** (docs/TEST-REPORT.md), postponed:
-  - Uninstall / clean up end to end (only code-reviewed so far), then reinstall + first Stealth ON (does the setup)
-  - Uninstall that also removes Windhawk
+  - ~~Uninstall / clean up end to end, then reinstall + first Stealth ON~~: done 2026-12-07 (PASS: everything
+    removed except our mod DLL, still loaded in ShellExperienceHost; fixed, see below. First Stealth ON: No =
+    "declined, nothing was changed", Stealth stays OFF; Yes = setup + connected; Internet lock works)
+  - ~~Uninstall that also removes Windhawk~~: done 2026-12-07/08 (PASS after fixes). Found and fixed:
+    - uninstall left our mod DLL behind (in use): now disables the mod first, restarts the shell processes that had
+      it loaded if needed, else Windows deletes it at the next restart
+    - command-line uninstall left the tray running (from the deleted folder, which then couldn't be removed): it
+      now closes the tray first
+    - reinstalling Windhawk once hung for hours (`Start-Process -Wait` on its installer): now waits for the
+      installer itself, 20 minutes at most. The retry installed it in 90 s
+    - with the user's other mods kept, their shared `libc++.whl` / `libunwind.whl` were loaded, so the setup
+      failed copying over them: now keeps the existing copy
+    - the user's other mods (kept data) came back and load after the Windhawk reinstall
+  - **Full retest 2026-12-08 00:20-00:48, installed like a GitHub download (no prebuilt mod DLLs): all PASS.**
+    - Test 3 (uninstall, keep Windhawk, from the command line with the tray running): tray closed, everything
+      removed, our mod DLL deleted at once, the user's mods and Windhawk untouched
+    - Test 4 (fresh install + first Stealth ON): No = declined message, Stealth OFF; Yes = mod compiled from
+      scratch in 40 s, connected, Internet True; Internet lock / unlock OK
+    - Test 5 (uninstall with Windhawk) found 3 more problems, fixed and retested:
+      - Windhawk's uninstaller once left its service running and windhawk.exe in use (3-minute wait, then
+        failure): Windhawk is now stopped first, and anything its uninstaller leaves is removed by us
+      - stopping a service already marked for deletion threw: caught
+      - "delete at the next restart" never worked: PowerShell passed `$null` as "" to MoveFileEx; now
+        `[NullString]::Value`. Windhawk's engine DLLs, still loaded in running programs after its uninstaller,
+        are now queued (seen in PendingFileRenameOperations)
+      - final run: uninstall with Windhawk in 24 s, nothing left except the queued engine files
+    - Test 5b (reinstall + Stealth ON, Windhawk reinstalled from GitHub): 90 s install, compiled, connected
+    - After a restart (2026-12-08 00:50) the queued Windhawk files and folder were gone; the user's mod data kept
   - Fresh-PC first run: no phone chosen yet / no paired phone (needs a second PC or unpairing the phone)
   - ~~Start with Windows after a reboot~~: done 2026-12-05 (with Silent mode, PASS)
 - [x] ~~Watch a real Stealth ON with a slow phone~~: seen 2026-12-04 21:25 (tethering off): waits, retries, then a clear message.
