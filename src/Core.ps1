@@ -62,11 +62,22 @@ function Get-NapPhones {
 }
 
 # The Bluetooth PAN network adapter and whether it has a working link.
+# Locked = Internet lock on (TCP/IP unbound, see Set-InternetLockBinding): then there's no address or gateway on
+# purpose, and a connected adapter counts as Up (so auto-reconnect leaves it alone).
 function Get-PanStatus {
   $ad = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceDescription -like '*Personal Area Network*' } | Select-Object -First 1
-  if (-not $ad) { return [pscustomobject]@{ Adapter = $null; Up = $false; Gateway = $null } }
-  $gw = (Get-NetIPConfiguration -InterfaceIndex $ad.ifIndex -ErrorAction SilentlyContinue).IPv4DefaultGateway.NextHop
-  [pscustomobject]@{ Adapter = $ad.Name; Up = ($ad.Status -eq 'Up' -and $gw); Gateway = $gw }
+  if (-not $ad) { return [pscustomobject]@{ Adapter = $null; Up = $false; Gateway = $null; Locked = $false } }
+  $locked = Test-PanUnbound $ad.Name
+  $gw = if (-not $locked) { (Get-NetIPConfiguration -InterfaceIndex $ad.ifIndex -ErrorAction SilentlyContinue).IPv4DefaultGateway.NextHop }
+  [pscustomobject]@{ Adapter = $ad.Name; Up = ($ad.Status -eq 'Up' -and ($gw -or $locked)); Gateway = $gw; Locked = $locked }
+}
+
+# $true if IPv4 is unbound from the Bluetooth network adapter (= Internet lock on). Readable without admin.
+function Test-PanUnbound([string]$AdapterName) {
+  if (-not $AdapterName) { $AdapterName = (Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceDescription -like '*Personal Area Network*' } | Select-Object -First 1).Name }
+  if (-not $AdapterName) { return $false }
+  $b = Get-NetAdapterBinding -Name $AdapterName -ComponentID ms_tcpip -ErrorAction SilentlyContinue
+  [bool]($b -and -not $b.Enabled)
 }
 
 # Real internet check (TCP to well-known hosts, no ping dependency).

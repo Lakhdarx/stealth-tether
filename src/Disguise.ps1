@@ -19,6 +19,9 @@ $script:StylesFile   = "$script:PfDir\disguise-styles.json"
 $script:TaskFolder   = '\StealthTether\'
 $script:TaskOn       = 'Disguise On'
 $script:TaskOff      = 'Disguise Off'
+$script:TaskLock     = 'Internet Lock'     # Internet lock (see "elevated: Internet lock" below)
+$script:TaskUnlock   = 'Internet Unlock'
+$script:LockStateFile = "$script:PfDir\internet-lock.json"
 
 function Test-IsAdmin {
   ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -174,6 +177,39 @@ function Set-PanHidden([bool]$Hide) {
   Write-Log "Bluetooth network $(if ($Hide) {'hidden from'} else {'shown again in'}) the network list (adapter restarted)"
 }
 
+# ---------- elevated: Internet lock ----------
+# While locked, the phone stays connected over Bluetooth but carries nothing: TCP/IP (v4 + v6) is unbound from the
+# Bluetooth network adapter. Every app, browsers included, then sees a real "no internet": no address, no route, no
+# DNS. Browsers show their own normal offline page (a firewall block shows "Your Internet access is blocked" in
+# Chromium instead; checked in Chromium's source 2026-12-07, see docs\BROWSER-LOCK-DESIGN.md).
+# The binding is a lasting setting (it survives restarts), so unlock / Stealth OFF / uninstall always undo it, and only
+# what the lock itself turned off is turned back on (the file lists it).
+function Set-InternetLockBinding([bool]$Lock) {
+  if (-not (Test-IsAdmin)) { throw 'The Internet lock needs admin.' }
+  $a = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object InterfaceDescription -match 'Personal Area Network' | Select-Object -First 1
+  if (-not $a) { Write-Log 'Internet lock: Bluetooth PAN adapter not found'; return }
+  if ($Lock) {
+    $off = @()
+    foreach ($c in 'ms_tcpip', 'ms_tcpip6') {
+      $b = Get-NetAdapterBinding -Name $a.Name -ComponentID $c -ErrorAction SilentlyContinue
+      if ($b -and $b.Enabled) { Disable-NetAdapterBinding -Name $a.Name -ComponentID $c -Confirm:$false; $off += $c }
+    }
+    # keep a list made by an earlier lock (locking twice must not forget what to turn back on)
+    $old = @(); if (Test-Path $script:LockStateFile) { try { $old = @((Get-Content $script:LockStateFile -Raw | ConvertFrom-Json).Unbound) } catch { } }
+    @{ Unbound = @(@($old) + $off | Where-Object { $_ } | Select-Object -Unique) } | ConvertTo-Json | Set-Content $script:LockStateFile -Encoding UTF8
+    Write-Log "Internet locked (unbound: $(if ($off) { $off -join ', ' } else { 'nothing new' }))"
+  } else {
+    $list = @('ms_tcpip')   # IPv4 always (without it the phone internet can't work); IPv6 only if the lock turned it off
+    if (Test-Path $script:LockStateFile) { try { $list = @($list) + @((Get-Content $script:LockStateFile -Raw | ConvertFrom-Json).Unbound) } catch { } }
+    foreach ($c in ($list | Where-Object { $_ } | Select-Object -Unique)) {
+      $b = Get-NetAdapterBinding -Name $a.Name -ComponentID $c -ErrorAction SilentlyContinue
+      if ($b -and -not $b.Enabled) { Enable-NetAdapterBinding -Name $a.Name -ComponentID $c -Confirm:$false }
+    }
+    Remove-Item $script:LockStateFile -ErrorAction SilentlyContinue
+    Write-Log 'Internet unlocked'
+  }
+}
+
 # ---------- elevated: write the mod settings (runs from the scheduled task) ----------
 function Set-DisguiseSettings([bool]$On, [switch]$SkipPan) {
   if (-not $SkipPan) { try { Set-PanHidden $On } catch { Write-Log "Hide network failed: $_" } }
@@ -228,8 +264,25 @@ function Test-DisguiseInstalled {
 }
 
 function Set-TileDisguise([bool]$On) {
-  if (-not (Test-DisguiseInstalled)) { Write-Log 'Tile disguise skipped: not set up (menu: Set up tile disguise...).'; return $false }
-  $name = if ($On) { $script:TaskOn } else { $script:TaskOff }
+  if (-not (Test-DisguiseInstalled)) { Write-Log 'Tile disguise skipped: not set up yet (the next Stealth ON does it).'; return $false }
+  $res = Start-AdminTask $(if ($On) { $script:TaskOn } else { $script:TaskOff })
+  Write-Log "Tile disguise $(if ($On) {'ON'} else {'OFF'}) (task result $res)"
+  return ($res -eq 0)
+}
+
+# Internet lock (not elevated): the lock tasks exist (set up by a disguise setup from 2026-12-07 on)
+function Test-InternetLockReady {
+  try { [bool](Get-ScheduledTask -TaskPath $script:TaskFolder -TaskName $script:TaskLock -ErrorAction Stop) } catch { $false }
+}
+function Set-InternetLock([bool]$Lock) {
+  if (-not (Test-InternetLockReady)) { throw 'the Internet lock needs the one-time setup first: turn Stealth OFF and ON again (one Windows prompt).' }
+  $res = Start-AdminTask $(if ($Lock) { $script:TaskLock } else { $script:TaskUnlock })
+  Write-Log "Internet $(if ($Lock) {'lock'} else {'unlock'}) (task result $res)"
+  if ($res -ne 0) { throw "the admin task failed (result $res; Open log for details)." }
+}
+
+# Starts one of our elevated scheduled tasks and waits for it to finish. Returns its result (0 = OK).
+function Start-AdminTask([string]$name) {
   $t0 = (Get-Date).AddSeconds(-1)   # LastRunTime has whole seconds
   Start-ScheduledTask -TaskPath $script:TaskFolder -TaskName $name
   # wait for it to finish (registry values + possibly an adapter restart). Only trust "not running" once this run
@@ -240,9 +293,7 @@ function Set-TileDisguise([bool]$On) {
     $started = (Get-ScheduledTaskInfo -TaskPath $script:TaskFolder -TaskName $name).LastRunTime -ge $t0
     if ("$st" -ne 'Running' -and ($started -or $i -ge 12)) { break }
   }
-  $res = (Get-ScheduledTaskInfo -TaskPath $script:TaskFolder -TaskName $name).LastTaskResult
-  Write-Log "Tile disguise $(if ($On) {'ON'} else {'OFF'}) (task result $res)"
-  return ($res -eq 0)
+  (Get-ScheduledTaskInfo -TaskPath $script:TaskFolder -TaskName $name).LastTaskResult
 }
 
 # ---------- elevated setup (once per PC) ----------
@@ -437,9 +488,11 @@ function Register-DisguiseTasks {
   $root = $svc.GetFolder('\')
   try { $folder = $svc.GetFolder($script:TaskFolder.TrimEnd('\')) } catch { $folder = $root.CreateFolder($script:TaskFolder.Trim('\')) }
   $ps = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
-  foreach ($t in @(@($script:TaskOn, 'disguise-apply-on'), @($script:TaskOff, 'disguise-apply-off'))) {
+  foreach ($t in @(@($script:TaskOn, 'disguise-apply-on'), @($script:TaskOff, 'disguise-apply-off'),
+                   @($script:TaskLock, 'lock-apply-on'), @($script:TaskUnlock, 'lock-apply-off'))) {
     $def = $svc.NewTask(0)
-    $def.RegistrationInfo.Description = 'Stealth Tether: switches the Bluetooth tile disguise (Windhawk styler settings).'
+    $def.RegistrationInfo.Description = $(if ($t[1] -like 'lock-*') { 'Stealth Tether: Internet lock (phone internet paused / back).' }
+                                          else { 'Stealth Tether: switches the Bluetooth tile disguise (Windhawk styler settings).' })
     $def.Principal.UserId = $sid
     $def.Principal.LogonType = 3        # interactive token
     $def.Principal.RunLevel = 1         # highest
@@ -473,11 +526,12 @@ function Install-Disguise([string]$SourceScript, [string[]]$PhoneNames) {
 
 function Uninstall-Disguise {
   if (-not (Test-IsAdmin)) { throw 'Removing the disguise needs admin.' }
+  try { Set-InternetLockBinding $false } catch { Write-Log "Internet unlock failed: $_" }   # before the file list goes
   try { Set-PanHidden $false } catch { Write-Log "Unhide network failed: $_" }
   try {
     $svc = New-Object -ComObject Schedule.Service; $svc.Connect()
     $f = $svc.GetFolder($script:TaskFolder.TrimEnd('\'))
-    foreach ($n in @($script:TaskOn, $script:TaskOff)) { try { $f.DeleteTask($n, 0) } catch { } }
+    foreach ($n in @($script:TaskOn, $script:TaskOff, $script:TaskLock, $script:TaskUnlock)) { try { $f.DeleteTask($n, 0) } catch { } }
     $svc.GetFolder('\').DeleteFolder($script:TaskFolder.Trim('\'), 0)
   } catch { }
   $lib = (Get-ItemProperty $script:WhModsKey -ErrorAction SilentlyContinue).LibraryFileName

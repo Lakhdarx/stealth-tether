@@ -27,7 +27,8 @@ Or from a terminal: `powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA
 | Prebuilt mod DLL (optional, speeds up setup) | `%LOCALAPPDATA%\StealthTether\prebuilt\` | Deleted with the installed copy's folder |
 | Tile disguise: protected app copy | `C:\Program Files\StealthTether\` | same |
 | Bluetooth network hidden from the network list during Stealth ON | `HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}\<nnnn>` (the "Bluetooth Device (Personal Area Network)" one) value `*NdisDeviceType` = 1 | Stealth OFF removes it; or delete the value as admin and restart the adapter (`tools\test-hide-pan.ps1 off`) |
-| Tile disguise: scheduled tasks | Task Scheduler > `\StealthTether\Disguise On` / `Disguise Off` | same |
+| Tile disguise: scheduled tasks | Task Scheduler > `\StealthTether\Disguise On` / `Disguise Off` / `Internet Lock` / `Internet Unlock` | same |
+| Internet lock (only while locked) | TCP/IPv4 and IPv6 unbound from "Bluetooth Network Connection" (adapter properties), list in `C:\Program Files\StealthTether\internet-lock.json` | Unlock (shortcut or menu), Stealth OFF or Uninstall; or by hand: Control Panel > Network Connections > Bluetooth Network Connection > Properties > tick "Internet Protocol Version 4" and "Version 6" |
 
 ## Not changed
 - Smart App Control: untouched (still ON)

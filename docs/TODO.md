@@ -1,5 +1,25 @@
 # To do
 
+- [x] **Internet lock** (built and tested 2026-12-07, v2026.12.07.1955), all PASS:
+  - the update's disguise setup ran after one Windows prompt (state 'old', Yes) and created the two lock tasks
+  - lock: Bluetooth link stays Up / Connected, no IP; tray stays green, no reconnect attempts
+  - Brave, Chrome, Edge (Ethernet unplugged) show their normal "No internet" page (user checked)
+  - unlocked, a request through the phone's address works (HTTP 200); relocked, it fails
+  - menu tick while Stealth is ON locks; Ctrl+Alt+Shift+L unlocks and locks again (user, and a real key press)
+  - the shortcut is ignored while Stealth is OFF; a press during the ~15 s "unlocking" wait is ignored too
+  - Stealth OFF while locked unlocks first (twice: 7 s, and once 51 s, not reproduced)
+  - a lock left over while Stealth is OFF is undone at tray start
+  - Stealth ON with a leftover lock: unlocks, connects, tests the internet, locks again
+  - phone link dropped while locked: auto-reconnect connects (the phone's menu still offers "Access point") and it
+    stays locked
+  - Change shortcut dialog: too-few-modifiers hint, modifier-only presses ignored, Default, Save, Escape (simulated
+    key events in a test harness + a look at the dialog on screen; not opened from the real tray menu)
+  - fixed during testing: a Stealth ON that can't reach the phone now still locks (auto-reconnect would otherwise
+    have connected later with the internet unlocked); the code path was not run with an unreachable phone
+- [ ] **Command line `on` / `off` while the tray runs** (seen 2026-12-07, older than the Internet lock): the tray's
+  auto-reconnect can reconnect the phone in the middle of a command-line Stealth OFF (it still sees Stealth ON
+  until the very end), so the phone stays connected afterwards. The tray's own ON/OFF is not affected (busy flag).
+
 - [ ] **French / non-English Windows** (postponed: needs a French PC to test). English-only today:
   - Devices and Printers menu texts: "Connect using > Access point", "Disconnect from device network" (Core.ps1)
   - PAN adapter description "*Personal Area Network*" (Core.ps1, Disguise.ps1)

@@ -33,6 +33,19 @@ traffic still flows. Side effect: apps that ask Windows "am I online?" may say o
 ## Quick Settings tile disguise
 See [TILE-DISGUISE.md](TILE-DISGUISE.md).
 
+## Internet lock
+Optional (tray menu > Internet lock), only while Stealth is ON. Locked, the phone stays connected over Bluetooth but
+TCP/IP (IPv4 and IPv6) is unbound from the Bluetooth network adapter, so nothing goes through it: no address, no
+route, no DNS. Every app, browsers included, sees a real "no internet", and browsers show their own normal offline
+page. A firewall block was ruled out: Chromium (Chrome, Edge, Brave) turns it into "Your Internet access is blocked"
+(see [BROWSER-LOCK-DESIGN.md](BROWSER-LOCK-DESIGN.md)).
+
+The shortcut (default Ctrl + Alt + Shift + L, changeable) locks and unlocks; unlocking re-binds TCP/IP and the phone
+hands out the address again within seconds. The (un)binding needs admin: two more scheduled tasks ("Internet Lock",
+"Internet Unlock") created by the disguise setup, so no prompt day to day. The binding is a lasting setting, so
+Stealth OFF, Exit, Uninstall, and a tray start while Stealth is OFF all undo it; only what the lock turned off is
+turned back on (`C:\Program Files\StealthTether\internet-lock.json`). Ethernet and Wi-Fi are not touched.
+
 ## Updates
 Once a day (and from the tray menu) the tray asks GitHub for the latest release, in the background. A release carries
 `StealthTether.ps1` and `StealthTether.ps1.sig`, an RSA-SHA256 signature made with a private key that only the

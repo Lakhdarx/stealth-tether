@@ -11,6 +11,7 @@ $script:ConfigPath = Join-Path $script:DataDir 'config.json'
 $script:LogPath    = Join-Path $script:DataDir 'log.txt'
 $script:InstallDir = Join-Path $env:LOCALAPPDATA 'StealthTether'
 $script:InstalledScript = Join-Path $script:InstallDir 'StealthTether.ps1'
+$script:DefaultLockShortcut = 'Ctrl+Alt+Shift+L'
 New-Item -ItemType Directory -Force $script:DataDir | Out-Null
 
 # ---------------- logging ----------------
@@ -32,6 +33,8 @@ function Get-Config {
     AutoReconnect = $true
     SilentMode    = $false   # while Stealth is ON: no tray icon, no popups (Ctrl+Alt+Shift+S shows the icon)
     SilentTipShown = $false  # the one-time "how to get the icon back" message was shown
+    InternetLock  = $false   # while Stealth is ON: the phone internet is locked (paused) until the shortcut unlocks it
+    LockShortcut  = $script:DefaultLockShortcut   # Internet lock on/off (changeable in the tray menu)
     CheckUpdates  = $true    # look for a new release once a day (Update.ps1); never installs by itself
     LastUpdateCheck = $null  # time of the last successful check (round-trip format)
     UpdateNotified = $null   # version the "update available" popup was shown for (shown once per version)
@@ -124,6 +127,41 @@ function Show-ExitConfirm {
   $f.ShowDialog() -eq 'OK'
 }
 
+# Internet lock: pick a new shortcut. Returns the "Ctrl+Alt+Shift+L" text, or $null if cancelled.
+function Show-ShortcutPicker([string]$Current) {
+  $f = New-Object System.Windows.Forms.Form
+  $f.Text = 'Stealth Tether: Internet lock shortcut'; $f.Width = 420; $f.Height = 228
+  $f.StartPosition = 'CenterScreen'; $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false; $f.MinimizeBox = $false
+  $f.TopMost = $true; $f.ShowInTaskbar = $false; $f.KeyPreview = $true
+  $lbl = New-Object System.Windows.Forms.Label
+  $lbl.Left = 14; $lbl.Top = 12; $lbl.Width = 380; $lbl.Height = 50
+  $lbl.Text = "Press the new shortcut: at least two of Ctrl, Alt and Shift, plus a letter, number or F-key.`nIt locks and unlocks the internet while Stealth is ON."
+  $box = New-Object System.Windows.Forms.TextBox
+  $box.Left = 14; $box.Top = 68; $box.Width = 376; $box.ReadOnly = $true; $box.Text = $Current; $box.TabStop = $false
+  $box.Font = New-Object System.Drawing.Font('Segoe UI', 12)
+  $hint = New-Object System.Windows.Forms.Label
+  $hint.Left = 14; $hint.Top = 104; $hint.Width = 380; $hint.Height = 32; $hint.ForeColor = [System.Drawing.Color]::DimGray
+  $ok = New-Object System.Windows.Forms.Button
+  $ok.Text = 'Save'; $ok.Left = 196; $ok.Top = 142; $ok.Width = 96; $ok.Height = 30; $ok.DialogResult = 'OK'
+  $cancel = New-Object System.Windows.Forms.Button
+  $cancel.Text = 'Cancel'; $cancel.Left = 298; $cancel.Top = 142; $cancel.Width = 92; $cancel.Height = 30; $cancel.DialogResult = 'Cancel'
+  $def = New-Object System.Windows.Forms.Button
+  $def.Text = 'Default'; $def.Left = 14; $def.Top = 142; $def.Width = 92; $def.Height = 30
+  $def.add_Click({ $box.Text = $script:DefaultLockShortcut; $hint.Text = '' })
+  $f.add_KeyDown({ param($s, $e)
+    $e.SuppressKeyPress = $true; $e.Handled = $true
+    if ($e.KeyCode -eq 'Escape' -and -not $e.Modifiers) { $f.DialogResult = 'Cancel'; return }
+    $t = [StealthTether.TrayHotkey]::FormatShortcut($e.KeyData)
+    if (-not $t) { return }   # only modifiers held so far
+    $n = @('Control', 'Alt', 'Shift' | Where-Object { ($e.Modifiers -band [System.Windows.Forms.Keys]$_) -ne 0 }).Count
+    if ($n -lt 2) { $hint.Text = "$t is too easy to press by accident: use at least two of Ctrl, Alt, Shift."; return }
+    $box.Text = $t; $hint.Text = '' })
+  $f.Controls.AddRange(@($lbl, $box, $hint, $ok, $cancel, $def)); $f.CancelButton = $cancel
+  $ok.TabStop = $false; $cancel.TabStop = $false; $def.TabStop = $false   # keys go to the shortcut box, not to buttons
+  if ($f.ShowDialog() -eq 'OK' -and $box.Text) { return $box.Text }
+  $null
+}
+
 # ---------------- Bluetooth icon near the clock ----------------
 # HKCU\Control Panel\Bluetooth "Notification Area Icon" (1 = show, 0 = hide).
 function Get-BtTrayIcon {
@@ -187,6 +225,10 @@ function Enable-Stealth([switch]$NoUi) {
       # 'old': the disguise set up before still works; go on with it
     }
   }
+  # a lock left over (e.g. the app was closed while locked): start from a working connection
+  if (Test-PanUnbound) {
+    try { Set-InternetLock $false } catch { Write-Log "Internet unlock before Stealth ON failed: $($_.Exception.Message)" }
+  }
   $cfg = Get-Config
   if (-not $cfg.StealthOn -or -not $cfg.Saved) {
     $cfg.Saved = [pscustomobject]@{
@@ -225,7 +267,17 @@ function Enable-Stealth([switch]$NoUi) {
       Wait-Ui 3000
     }
   }
+  # Internet lock ticked: lock now (the shortcut unlocks). The lock doesn't need the phone link, so it's applied even
+  # when the phone can't be reached yet: auto-reconnect must not bring the internet back unlocked later.
+  $lockIfWanted = {
+    if ((Get-Config).InternetLock) {
+      Show-Step 'Locking the internet...'
+      try { Set-InternetLock $true }
+      catch { throw "Stealth is ON, but the Internet lock didn't switch on: $($_.Exception.Message)" }
+    }
+  }
   if (-not $r) {
+    & $lockIfWanted
     # both "No 'Access point' option" and "didn't come up within 25 s" mean the phone isn't sharing internet over
     # Bluetooth right now; the technical reason is in the log (Connect attempt N failed: ...)
     throw "Couldn't connect to $($phone.Name). On the phone, turn on Bluetooth AND Bluetooth tethering (turning Bluetooth off also turns tethering off). The app keeps retrying in the background."
@@ -237,6 +289,7 @@ function Enable-Stealth([switch]$NoUi) {
   $net = $false
   for ($i = 0; $i -lt 15 -and -not $net; $i++) { if ($i) { Wait-Ui 3000 }; $net = Test-Internet }
   Write-Log "Internet: $net (after $([int]((Get-Date) - $t0).TotalSeconds) s)"
+  & $lockIfWanted   # after the internet test, so a phone problem still shows
   return $net
 }
 
@@ -245,6 +298,10 @@ function Disable-Stealth {
   $s = $cfg.Saved
   Write-Log 'Stealth OFF'
   Show-Step 'Turning Stealth OFF... please wait, this takes up to a minute.'
+  # Internet lock: always undone by Stealth OFF (the unbinding would otherwise outlast it)
+  if (Test-PanUnbound) {
+    try { Set-InternetLock $false } catch { Write-Log "Internet unlock at Stealth OFF failed: $($_.Exception.Message)" }
+  }
   Show-Step 'Removing the disguise and showing the Bluetooth network again... internet pauses for a moment.'
   [void](Set-TileDisguise $false)
   if ($s) {
@@ -283,7 +340,7 @@ function Get-ReconnectWait([int]$Fails) {
 function Get-StatusText {
   $cfg = Get-Config
   $pan = Get-PanStatus
-  "Stealth: $(if ($cfg.StealthOn) {'ON'} else {'OFF'}) | Phone: $($cfg.PhoneName) | Airplane: $(if (Get-AirplaneMode) {'ON'} else {'OFF'}) | Wi-Fi: $(Get-RadioState WiFi) | Bluetooth: $(Get-RadioState Bluetooth) | Phone link: $(if ($pan.Up) {'UP'} else {'down'})"
+  "Stealth: $(if ($cfg.StealthOn) {'ON'} else {'OFF'}) | Internet lock: $(if ($pan.Locked) {'LOCKED'} elseif ($cfg.InternetLock) {'unlocked'} else {'off'}) | Phone: $($cfg.PhoneName) | Airplane: $(if (Get-AirplaneMode) {'ON'} else {'OFF'}) | Wi-Fi: $(Get-RadioState WiFi) | Bluetooth: $(Get-RadioState Bluetooth) | Phone link: $(if ($pan.Up) {'UP'} else {'down'})"
 }
 
 # ---------------- install / startup / uninstall ----------------
@@ -405,6 +462,13 @@ function Start-Tray {
   $miStart = New-Object System.Windows.Forms.ToolStripMenuItem 'Start with Windows'
   $miSilent = New-Object System.Windows.Forms.ToolStripMenuItem 'Silent mode (no popups)'
   [void]$menu.Items.Add($miAuto); [void]$menu.Items.Add($miStart); [void]$menu.Items.Add($miSilent)
+  # Internet lock: while Stealth is ON the phone internet stays paused until the shortcut (or "Unlock now") opens it
+  $miLock = New-Object System.Windows.Forms.ToolStripMenuItem 'Internet lock'
+  $miLockOn = New-Object System.Windows.Forms.ToolStripMenuItem 'Lock the internet while Stealth is ON'
+  [void]$miLock.DropDownItems.Add($miLockOn)
+  $miLockNow = $miLock.DropDownItems.Add('Unlock now')
+  $miLockKey = $miLock.DropDownItems.Add('Change shortcut...')
+  [void]$menu.Items.Add($miLock)
   $miUpd   = New-Object System.Windows.Forms.ToolStripMenuItem 'Updates'
   $miUpdNow  = $miUpd.DropDownItems.Add('Check for updates now')
   $miUpdAuto = New-Object System.Windows.Forms.ToolStripMenuItem 'Check automatically (once a day)'
@@ -421,7 +485,14 @@ function Start-Tray {
   $menu.add_Opening({
     # An exception in a WinForms event handler shows .NET's "Unhandled exception" dialog, so never let one out.
     try {
-      $miUpdAuto.Checked = [bool](Get-Config).CheckUpdates
+      $c = Get-Config
+      $miUpdAuto.Checked = [bool]$c.CheckUpdates
+      $locked = Test-PanUnbound
+      $miLockOn.Checked = [bool]$c.InternetLock
+      $miLockNow.Text = if ($locked) { 'Unlock now' } else { 'Lock now' }
+      $miLockNow.Enabled = [bool]($c.StealthOn -and $c.InternetLock) -or $locked
+      $miLockKey.Text = "Change shortcut ($($c.LockShortcut))..."
+      $miLock.Text = if ($locked) { 'Internet lock (locked)' } else { 'Internet lock' }
       $miUpdNow.Text = if ($script:UpdateInfo) { "Install update: $($script:UpdateInfo.Name)..." } else { 'Check for updates now' }
       $miUpd.Text = if ($script:UpdateInfo) { 'Updates (new version available)' } else { 'Updates' }
     } catch { Write-Log "Menu refresh error: $_" }
@@ -450,10 +521,11 @@ function Start-Tray {
     if ($script:Busy) { $ni.Icon = $script:Icons.Working; $ni.Text = 'Stealth Tether: working...'; return }
     if (-not $cfg.StealthOn) { $ni.Icon = $script:Icons.Off; $ni.Text = 'Stealth Tether: OFF'; return }
     $pan = Get-PanStatus
-    if ($pan.Up -and ((Get-Date) - $script:LastNetCheck).TotalSeconds -gt 30) {
+    if ($pan.Up -and -not $pan.Locked -and ((Get-Date) - $script:LastNetCheck).TotalSeconds -gt 30) {
       $script:NetOk = Test-Internet; $script:LastNetCheck = Get-Date
     }
-    if ($pan.Up -and $script:NetOk) { $ni.Icon = $script:Icons.On; $ni.Text = "Stealth Tether: ON ($($cfg.PhoneName))" }
+    if ($pan.Up -and $pan.Locked) { $ni.Icon = $script:Icons.On; $ni.Text = "Stealth Tether: ON, internet locked" }
+    elseif ($pan.Up -and $script:NetOk) { $ni.Icon = $script:Icons.On; $ni.Text = "Stealth Tether: ON ($($cfg.PhoneName))" }
     elseif ($script:ReconnectFails -gt 0) { $ni.Icon = $script:Icons.Error; $ni.Text = "Stealth Tether: ON, can't reach phone (retrying)" }
     else { $ni.Icon = $script:Icons.Error; $ni.Text = 'Stealth Tether: ON, phone link down' }
     if ($script:Silent) { $ni.Text = ($ni.Text + ' | silent').Substring(0, [Math]::Min(63, $ni.Text.Length + 9)) }   # tooltip max 63 chars
@@ -524,7 +596,8 @@ function Start-Tray {
         $script:ReconnectFails = 2; $script:DownCount = 2; $script:LastReconnect = (Get-Date).AddSeconds(-40)
         throw
       }
-      if ($ok) { "Stealth ON. You're online through $p." }
+      if ((Get-PanStatus).Locked) { "Stealth ON through $p. Internet locked." }
+      elseif ($ok) { "Stealth ON. You're online through $p." }
       else { throw "connected to $p, but no internet came through yet. Check mobile data on the phone; the app keeps trying." } } 'Stealth ON'
     # Silent mode: after the result popup (a red one gets more time to be read; auto-reconnect keeps trying quietly)
     $c = Get-Config
@@ -557,6 +630,51 @@ function Start-Tray {
   $miStart.add_Click({ & $safe {
     if (-not (Test-Path $script:InstalledScript)) { Install-App $script:EntryScript }
     Set-StartWithWindows (-not (Get-StartWithWindows)); & $refresh } 'Start with Windows' })
+  # ----- Internet lock -----
+  # $Lock = lock (pause the phone internet) or unlock. Runs the admin task (no prompt), about 2 s.
+  $setLock = {
+    param([bool]$Lock)
+    & $runAction {
+      Show-Step $(if ($Lock) { 'Locking the internet...' } else { 'Unlocking the internet...' })
+      Set-InternetLock $Lock
+      if ($Lock) { return 'Internet locked.' }
+      # the phone hands out the address again (DHCP), usually within a few seconds
+      for ($i = 0; $i -lt 30 -and -not (Get-PanStatus).Gateway; $i++) { Wait-Ui 500 }
+      if ((Get-PanStatus).Gateway) { 'Internet unlocked.' } else { 'Internet unlocked; the phone connection is coming back...' } } 'Internet lock'
+  }
+  # registers the shortcut while the lock is ticked (so the combo stays free for other apps otherwise)
+  $applyLockShortcut = {
+    if (-not $script:Hotkey) { return }
+    $c = Get-Config
+    $err = $script:Hotkey.SetLockShortcut($(if ($c.InternetLock) { [string]$c.LockShortcut } else { $null }))
+    if ($err -ne 0) { Write-Log "Internet lock shortcut $($c.LockShortcut) not available (error $err, probably used by another app)" }
+    $err
+  }
+  $miLockOn.add_Click({ & $safe {
+    $c = Get-Config; $c.InternetLock = -not [bool]$c.InternetLock; Save-Config $c
+    Write-Log "Internet lock: $(if ($c.InternetLock) {'on'} else {'off'})"
+    $err = & $applyLockShortcut
+    $warn = if ($c.InternetLock -and $err -ne 0) { " Note: the shortcut $($c.LockShortcut) is used by another app; pick another one (Change shortcut...)." } else { '' }
+    if ($c.StealthOn) { & $setLock ([bool]$c.InternetLock); if ($warn) { Show-Step $warn.Trim() -Fail } }
+    elseif ($c.InternetLock) { Show-Step "Internet lock is on: it locks at the next Stealth ON. $($c.LockShortcut) unlocks it.$warn" -Done }
+    else { Show-Step 'Internet lock is off.' -Done } } 'Internet lock' })
+  $miLockNow.add_Click({ & $safe { & $setLock (-not (Test-PanUnbound)) } 'Internet lock' })
+  $miLockKey.add_Click({ & $safe {
+    $c = Get-Config
+    if ($script:Hotkey) { [void]$script:Hotkey.SetLockShortcut($null) }   # so pressing the current combo reaches the dialog
+    $new = Show-ShortcutPicker ([string]$c.LockShortcut)
+    if ($new -and $new -ne $c.LockShortcut) {
+      $err = if ($script:Hotkey) { $script:Hotkey.SetLockShortcut($new) } else { 0 }
+      if ($err -ne 0) {
+        & $applyLockShortcut | Out-Null
+        throw "$new is already used by another app (or not allowed). The shortcut stays $($c.LockShortcut)."
+      }
+      $c.LockShortcut = $new; Save-Config $c
+      Write-Log "Internet lock shortcut: $new"
+      Show-Step "Internet lock shortcut: $new" -Done
+    }
+    & $applyLockShortcut | Out-Null } 'Change shortcut' })
+
   # ----- updates (Update.ps1) -----
   $script:UpdateInfo = $null       # a newer release found by the last check
   $script:UpdateTask = $null       # check running in the background (polled by the timer)
@@ -665,6 +783,14 @@ function Start-Tray {
     if (-not $script:Hotkey.Registered) { Write-Log "Shortcut Ctrl+Alt+Shift+S not available (error $($script:Hotkey.RegisterError), probably used by another app); opening Stealth Tether again still shows the icon" }
     $script:Hotkey.add_Pressed({ & $safe {
       if ($script:Silent) { $script:Peek = -not $script:Peek; Write-Log "Silent mode: icon $(if ($script:Peek) {'shown'} else {'hidden'}) (shortcut)"; & $refresh } } 'Shortcut' })
+    $script:Hotkey.add_LockPressed({ & $safe {
+      $c = Get-Config
+      if (-not ($c.StealthOn -and $c.InternetLock)) { Write-Log 'Internet lock shortcut pressed while not in use (ignored)'; return }
+      if ($script:Busy) { Show-Step 'Still working on the last step... please wait.'; return }
+      $locked = Test-PanUnbound
+      Write-Log "Internet lock shortcut: $(if ($locked) {'unlocking'} else {'locking'})"
+      & $setLock (-not $locked) } 'Internet lock shortcut' })
+    [void](& $applyLockShortcut)
     $script:Hotkey.add_ShowRequested({ & $safe {
       if ($script:Silent) { $script:Peek = $true; Write-Log 'Silent mode: icon shown (app opened again)'; & $refresh }
       else { Show-Step 'Stealth Tether is already running: its icon is near the clock (maybe under the ^ arrow).' -Done } } 'Show icon' })
@@ -795,6 +921,11 @@ function Start-Tray {
   })
   $timer.Start()
 
+  # a lock left over while Stealth is OFF (e.g. the PC lost power while locked): undo it
+  if (-not (Get-Config).StealthOn -and (Test-PanUnbound)) {
+    Write-Log 'Internet lock left over while Stealth is OFF: unlocking'
+    try { Set-InternetLock $false } catch { Write-Log "Unlock failed: $($_.Exception.Message)" }
+  }
   # first run: make sure a phone is chosen
   if (-not (Get-Config).PhoneAddress) { [void](Resolve-Phone) }
   & $refresh
@@ -852,8 +983,12 @@ function Invoke-Main([string]$Action) {
                             catch { Write-Log "Disguise setup failed: $($_.Exception.Message)"; throw } }
     'disguise-apply-on'  { Set-DisguiseSettings $true }    # run by the elevated scheduled task
     'disguise-apply-off' { Set-DisguiseSettings $false }   # run by the elevated scheduled task
+    'lock'               { Set-InternetLock $true; 'Internet locked.' }
+    'unlock'             { Set-InternetLock $false; 'Internet unlocked.' }
+    'lock-apply-on'      { Set-InternetLockBinding $true }    # run by the elevated scheduled task
+    'lock-apply-off'     { Set-InternetLockBinding $false }   # run by the elevated scheduled task
     'disguise-on'        { Set-TileDisguise $true }
     'disguise-off'       { Set-TileDisguise $false }
-    default     { "Unknown action '$Action'. Use: tray | on | off | status | phones | install | update | uninstall | setup-disguise | remove-disguise | disguise-on | disguise-off" }
+    default     { "Unknown action '$Action'. Use: tray | on | off | status | phones | lock | unlock | install | update | uninstall | setup-disguise | remove-disguise | disguise-on | disguise-off" }
   }
 }

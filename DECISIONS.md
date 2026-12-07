@@ -21,6 +21,8 @@
 | 2026-12-04 | Ship our own copy of the Notification Center Styler with a `[has:]` matcher | The ">" and label of the tile can only be found through their parent slot; matching by position breaks on PCs with other tiles |
 | 2026-12-04 | No position-based tile rules at all | A wrong position would disguise and freeze a different tile |
 | 2026-12-04 | Open source (GPL-3.0), private GitHub repo for now | The embedded mod is GPL-3.0; the user wants change tracking |
+| 2026-12-07 | Internet lock instead of a browsers-only "browser lock": unbind TCP/IP from the phone adapter while locked | A per-browser firewall block shows "Your Internet access is blocked" in Chromium (checked in its source); only a real "no internet" gives every browser its normal offline page. User OK'd that all phone internet pauses, not just browsers |
+| 2026-12-07 | Internet lock: one shortcut locks and unlocks, no password; changeable (default Ctrl + Alt + Shift + L) | User's choice: simpler than a secret `word.localhost` address. The default is public, so it can be changed |
 | 2026-12-05 | Stealth no longer switches airplane mode on | With the Bluetooth network hidden the taskbar already shows "No internet access"; Wi-Fi is left as the user had it |
 
 ## Answered questions

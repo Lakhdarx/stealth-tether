@@ -48,6 +48,7 @@ You can delete the downloaded file afterwards; the app runs from its own copy.
 | Auto-reconnect | reconnect by itself when the phone link drops (on by default) |
 | Start with Windows | start Stealth Tether when you sign in |
 | Silent mode (no popups) | while Stealth is ON: no dot and no popups at all (see below) |
+| Internet lock | lock the internet while Stealth is ON (see below); lock / unlock now; change the shortcut |
 | Updates | check for a new version / install it, check automatically once a day, this version's number |
 | Open log | what the app did, for troubleshooting |
 | Uninstall / clean up... | turns Stealth OFF and removes everything the app added |
@@ -61,6 +62,9 @@ You can delete the downloaded file afterwards; the app runs from its own copy.
 - **Silent mode**: no tray dot and no popups while Stealth is ON. **Ctrl + Alt + Shift + S** shows the dot again
   (press again to hide it), and so does opening Stealth Tether from the Desktop or Start menu. Works with
   Start with Windows too.
+- **Internet lock** (off by default): while Stealth is ON, the internet through the phone is paused, so anyone who
+  opens a browser gets its normal "No internet" page, matching the taskbar. **Ctrl + Alt + Shift + L** unlocks it
+  (press again to lock); pick your own shortcut in the menu. Stealth OFF always unlocks.
 - **Dark and light mode**, any accent color; switching while Stealth is ON is followed within seconds.
 - **Safe to remove**: Uninstall takes everything away again ([UNDO.md](UNDO.md)).
 - **One small script**, no .exe: works with Smart App Control left ON.
@@ -105,7 +109,7 @@ Connections**, the **Copy** button in Hardware and connection properties, and sc
 - Build: edit `src\`, run `.\build.ps1` (writes the single file `dist\StealthTether.ps1`).
   `.\StealthTether.dev.ps1 [status|phones|on|off|tray]` runs straight from `src\`. Releases are signed:
   [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
-- Command line: `powershell -ExecutionPolicy Bypass -File StealthTether.ps1 [tray|on|off|status|phones|install|update|uninstall]`
+- Command line: `powershell -ExecutionPolicy Bypass -File StealthTether.ps1 [tray|on|off|status|phones|lock|unlock|install|update|uninstall]`
 - More: [DECISIONS.md](DECISIONS.md) · [docs/TODO.md](docs/TODO.md) · [docs/TEST-REPORT.md](docs/TEST-REPORT.md) ·
   [docs/IDEAS.md](docs/IDEAS.md)
 
