@@ -16,10 +16,66 @@
     key events in a test harness + a look at the dialog on screen; not opened from the real tray menu)
   - fixed during testing: a Stealth ON that can't reach the phone now still locks (auto-reconnect would otherwise
     have connected later with the internet unlocked); the code path was not run with an unreachable phone
-- [ ] **Command line `on` / `off` while the tray runs** (seen 2026-12-07, older than the Internet lock): the tray's
+- [x] **Command line `on` / `off` while the tray runs** (seen 2026-12-07, older than the Internet lock): the tray's
   auto-reconnect can reconnect the phone in the middle of a command-line Stealth OFF (it still sees Stealth ON
   until the very end), so the phone stays connected afterwards. The tray's own ON/OFF is not affected (busy flag).
+  **Fixed 2026-12-08 (v2026.12.08.1249), not yet tested with the phone:** a shared lock (named mutex
+  `Local\StealthTetherWork`) around command-line `on` / `off` / `lock` / `unlock`, the tray's menu actions, its
+  auto-reconnect and the dark/light re-apply. The command line waits for the tray (3 min at most); the tray skips
+  auto-reconnect while the command line works, and reads the config again once it holds the lock. Lock tested
+  across processes (free, held 8 s = command line waited 6 s, holder died = lock freed). Still to do with the
+  phone: Stealth ON from the tray, drop the link, then `off` from the command line; the phone must stay disconnected.
+  **Tested with the phone 2026-12-15: PASS** (see the main-PC retest below).
 
+- [x] **First-run test on a second PC (2026-12-15, release 1.1.1)**: install, no phone, pick phone, setup No/Yes,
+  connect, lock/unlock, Stealth OFF, uninstall all worked. Smart App Control was off there; Quick Settings tile and a
+  real reboot not checked. Findings:
+  - [x] P1 README "Run with PowerShell" fails on a default Windows (scripts blocked): README now gives the
+    `powershell -ExecutionPolicy Bypass -File ...` line (no release needed)
+  - [x] P2 **auto-reconnect hung ~7 min** on a Windows "Bluetooth Personal Area Network: An unexpected error
+    occurred" box (phone tethering off); the connect waits until someone clicks OK. Fixed: while the menu command
+    runs, a watcher closes any dialog box of the tray's thread and keeps its text; the connect then fails at once
+    with that text (and retries as before). Tested with a look-alike box (closed in 2 s, text kept); **not yet with
+    the phone's tethering off**
+  - [x] P3 **Settings > Home "Bluetooth devices" card** shows the phone "Connected, using Personal Area Network" and
+    its battery %; the Bluetooth page shows the battery % too. Fixed from the laptop's XAML tree (UWPSpy, Windows
+    26200): the battery sits in the row's InlineContentPresenter (whose own Visibility the row's visual states set
+    back), so the ContentControl inside is hidden; same on the Bluetooth page card and the Devices list; that card's
+    hover tooltip ("<phone> / Connected, using Personal Area Network") now reads "Bluetooth is turned off" like with
+    Bluetooth really off. Laptop test 4: PASS on all three pages
+  - [x] P4/P6 setup popup said "up to 2 minutes" (took 4 min 48 s) and didn't say Settings gets closed: fixed text
+  - [x] P5 big blue admin PowerShell window during setup: now hidden, progress bars off (faster downloads).
+    Not yet seen with a real prompt
+  - [x] P7 CLI `lock` didn't tick the Internet lock setting, so the shortcut couldn't unlock: it does now (refuses
+    while Stealth is OFF); a running tray registers the shortcut within 5 s. Tray side not yet run
+  - [x] P8 uninstall with Windhawk left `HKLM\SOFTWARE\Windhawk` (+ WOW6432Node): also removed now; if the still
+    loaded engine writes it again, a one-time SYSTEM startup task deletes it and itself (dry run tested; a real
+    uninstall + restart still to do). The leftover engine DLL is the known delete-at-restart
+  - [x] P10 CLI errors printed a raw PowerShell error and weren't logged: now one line + log, exit 1
+  - P9 (elevated log lines missing) and the leftover log.txt: confirmed a test-setup artifact (laptop test 3): the
+    tester started the tray from its own MSIX-packaged shell, so the tray's log went to a redirected copy
+  - #2 below (unpaired phone still offered): not reproduced, unpairing removed every PnP entry there
+  - **Retest on the main PC 2026-12-15 (v2026.12.15.1737)**: update setup with one Yes, no console window, kept the
+    mod build (PASS); #1 command-line OFF right after a drop (tray didn't reconnect) and while the tray was
+    reconnecting (command line waited 4 s, then OFF; phone stayed disconnected) (PASS); P7 untick -> shortcut freed,
+    CLI `lock` -> tray registered it again within 8 s; `lock` waited for a tray reconnect (PASS); P2: tethering off
+    gave no error box on this PC (normal 25 s timeouts), so the fix is only proven with the look-alike box; P3: the
+    Home card here is clean (Windows 26300, phone battery not reported). P2, P3, P8 and a fresh setup go to a second
+    laptop test (package in Documents\stealth-tether-laptop-test)
+  - **Laptop tests 2-4 (2026-12-15, Windows 26200, Smart App Control off)**: README install line, setup with a hidden
+    admin window (3-6 min, popup now says "up to 6 minutes"), CLI `lock` while OFF = one clean line + exit 1 (PASS).
+    Found and fixed: N1 the tray's lock/unlock (shortcut, menu) failed with "Cannot convert System.Threading.Mutex to
+    Boolean" (the work-lock variable `$lock` shadowed `$setLock`'s `$Lock` parameter; renamed `$workLock`), retested
+    PASS on the main PC; N4 the Windhawk key came back later than the 3 s check, so the cleanup task is now always
+    registered, and it ran only on AC power (default task settings) so it now allows batteries: test 4 on battery,
+    after a restart nothing left (PASS). P2's error box didn't appear on the laptop either (5 failed tries ended
+    cleanly in ~35 s each, backoff OK, reconnected once tethering was back)
+  - [ ] Minor giveaways left (laptop test 4): Devices list row "Connect a new device to <PC name>" with an enabled
+    "Add device" (real Bluetooth off: just "Add device"); UI Automation names still say "Battery 40%, State
+    Connected" (screen readers only); Swift Pair switch drawn Off (check what real Bluetooth off draws)
+  - [x] Found in the main PC's log (2026-12-12): after 28 failed auto-reconnects in a row, `Get-ReconnectWait`
+    overflowed ([Math]::Min int overload), so every timer tick failed and auto-reconnect stopped for good. Exponent
+    capped; values checked 0..1000
 - [ ] **French / non-English Windows** (postponed: needs a French PC to test). English-only today:
   - Devices and Printers menu texts: "Connect using > Access point", "Disconnect from device network" (Core.ps1)
   - PAN adapter description "*Personal Area Network*" (Core.ps1, Disguise.ps1)
@@ -78,7 +134,8 @@
   an unpaired phone before changing (Bluetooth-off devices must still be found).
 - [ ] **Screen readers still see the real state** (UI Automation): the Bluetooth switch reports "On" and device rows
   "State Connected" (docs/TEST-REPORT.md, finding 3). Minor; user: fine as is.
-- [ ] Setup said "Prebuilt ... is blocked by Smart App Control" for a build SAC allowed minutes before (2026-12-05
+- [x] (done 2026-12-15: a fresh copy of a prebuilt build gets ~40 s before compiling, error codes logged)
+  Setup said "Prebuilt ... is blocked by Smart App Control" for a build SAC allowed minutes before (2026-12-05
   00:46), then compiled a new one (30 s, worked). Likely the freshly copied file was still being scanned (seen in
   testing: LoadLibrary error 126 for a few minutes). Log the error code and retry the prebuilt briefly
   (Wait-SacAllowsDll) before compiling. Changes the disguise fingerprint, so bundle it with the next disguise change.
@@ -89,7 +146,8 @@
 - [x] **Updates**: built 2026-12-06 (signed GitHub releases, daily check, no admin). Tested with a fake local
   release and the command line. Still to click once for real: tray menu > Updates > Install update, with the first
   real release after v1.0.
-- [ ] **No "Set up tile disguise" menu item any more** (2026-12-06): the first Stealth ON does the setup, an update that
+- [x] **No "Set up tile disguise" menu item any more** (2026-12-06; tested with real prompts 2026-12-08 and on the
+  second PC 2026-12-15, log text already fixed): the first Stealth ON does the setup, an update that
   changes the disguise does it in the same click. Not tested yet with a real prompt (needs a PC without the setup,
   or the next disguise change). With the next disguise change, also fix the log text in `Set-TileDisguise`
   ("menu: Set up tile disguise...").

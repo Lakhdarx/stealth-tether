@@ -18,15 +18,21 @@ tethering"; tested with an Android phone).
 
 1. **Download** `StealthTether.ps1` from the [latest release](https://github.com/Lakhdarx/stealth-tether/releases/latest)
    (under *Assets*; you don't need the `.sig` file).
-2. **Unblock it**: right-click the downloaded file > **Properties** > tick **Unblock** at the bottom > **OK**.
-3. **Pair your phone** with the PC once (Windows Settings > Bluetooth & devices > Add device), then on the phone
+2. **Pair your phone** with the PC once (Windows Settings > Bluetooth & devices > Add device), then on the phone
    turn on **Bluetooth tethering** (on Samsung: Settings > Connections > Mobile Hotspot and Tethering).
-4. **Run it**: right-click `StealthTether.ps1` > **Run with PowerShell** (on Windows 11 it may be under
-   **Show more options**). It installs itself, puts **Stealth Tether** on your Desktop and in the Start menu, and a
-   grey dot appears in the tray near the clock (maybe under the **^** arrow).
-5. **Turn it on**: left-click the grey dot. The first time only, Windows asks for permission: click **Yes** and
-   wait up to 2 minutes while it sets itself up (it installs [Windhawk](https://windhawk.net), which does the
-   "looks off" part). The dot turns **green** when you're online through the phone.
+3. **Run it**: open the Start menu, type `PowerShell`, open **Windows PowerShell**, paste this line and press
+   **Enter**:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\Downloads\StealthTether.ps1"
+   ```
+   (If you saved the file somewhere else, change the path. Right-click > *Run with PowerShell* doesn't work on a
+   standard Windows, which blocks scripts by default; this line allows it for this one run only.)
+   It installs itself, puts **Stealth Tether** on your Desktop and in the Start menu, and a grey dot appears in the
+   tray near the clock (maybe under the **^** arrow). You can close the PowerShell window.
+4. **Turn it on**: left-click the grey dot. The first time only, Windows asks for permission: click **Yes** and
+   wait up to 6 minutes while it sets itself up (it installs [Windhawk](https://windhawk.net), which does the
+   "looks off" part; a Settings window you have open gets closed). The dot turns **green** when you're online
+   through the phone.
 
 That's it. From now on, one click on the dot turns Stealth ON or OFF, with no more Windows prompts.
 New versions: the app lets you know, then tray menu > **Updates** > **Install update** (one click).

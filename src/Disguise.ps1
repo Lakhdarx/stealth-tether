@@ -129,6 +129,18 @@ function New-SettingsDisguiseStyles([bool]$Dark = (Test-DarkMode), [string]$OffT
   # green "connected" dot (a TextBlock with the glyph U+EA3B): hidden where its row has a Bluetooth status
   $dot = [string][char]0xEA3B
   $hasStatus = 'has:' + (($connected + $OffText) -join '|')
+  # battery level (e.g. "40%" + battery icon) of a connected phone/headset: real Bluetooth off shows none.
+  # Laptop test 3 (Windows 26200, UWPSpy): Home card row: InlineContentPresenter > StackPanel > ContentControl >
+  # ContentPresenter > StackPanel > [TextBlock, TextBlock "40%", TextBlock icon]. Collapsing InlineContentPresenter
+  # itself doesn't work (the row's visual states set it back), so the ContentControl inside goes; the "More options"
+  # button stays, as with Bluetooth really off. Bluetooth & devices card: Button#DevicesHeroControlButton > ... >
+  # ContentControl > ContentPresenter > StackPanel (the same three TextBlocks). Devices list ("View more devices"):
+  # the same row type, named EntityExpandableListItem. Only rows with a Bluetooth status ([has:]).
+  $list += [pscustomobject]@{ Target = (@(foreach ($n in 'EntityListItemControl', 'EntityExpandableListItem') { "SystemSettings.View.EntityItem#$n[$hasStatus] > * > ContentPresenter#InlineContentPresenter > * > ContentControl" }) -join ', '); Styles = @('Visibility=Collapsed') }
+  $list += [pscustomobject]@{ Target = "Button#DevicesHeroControlButton[$hasStatus] > * > ContentControl > ContentPresenter > StackPanel"; Styles = @('Visibility=Collapsed') }
+  # hovering that card's status showed "Galaxy A06 / Connected, using Personal Area Network"; with Bluetooth really
+  # off the tooltip is just "Bluetooth is turned off" (laptop test 3)
+  $list += [pscustomobject]@{ Target = "Button#DevicesHeroControlButton[$hasStatus] > * > Grid > ContentControl"; Styles = @("ToolTipService.ToolTip=$OffText") }
   $list += [pscustomobject]@{ Target = "Grid[$hasStatus] > TextBlock[Text=$dot], StackPanel[$hasStatus] > TextBlock[Text=$dot], Button#DevicesHeroControlButton > * > TextBlock[Text=$dot]"; Styles = @('Visibility=Collapsed') }
   # Connect buttons greyed out, as with Bluetooth really off
   $btnScopes = $scopes + 'SystemSettings.View.EntityItem#EntityListItemControl > *'
@@ -335,7 +347,8 @@ namespace StealthTether { public static class SacTest {
   public static int Check(string path) { IntPtr h = LoadLibraryEx(path, IntPtr.Zero, 0x1); if (h == IntPtr.Zero) return Marshal.GetLastWin32Error(); FreeLibrary(h); return 0; } } }
 '@
   }
-  return ([StealthTether.SacTest]::Check($Path) -eq 0)
+  $script:LastDllError = [StealthTether.SacTest]::Check($Path)   # 0 = loads; logged when it doesn't (4551 = SAC)
+  return ($script:LastDllError -eq 0)
 }
 
 # SAC seems to block a never-seen file until its online reputation check comes back (a build blocked at 15:34 loaded
@@ -382,10 +395,13 @@ function Install-StylerMod {
     foreach ($p in @(Get-ChildItem "$env:LOCALAPPDATA\StealthTether\prebuilt" -Filter "$($script:ModId)_$ver*.dll" -ErrorAction SilentlyContinue)) {
       $side = Get-Content "$($p.FullName).srchash" -ErrorAction SilentlyContinue
       if ("$side".Trim() -ne $srcHash) { Write-Log "Prebuilt $($p.Name) was made from another source, skipped"; continue }
-      if (-not (Test-SacAllowsDll $p.FullName)) { Write-Log "Prebuilt $($p.Name) is blocked by Smart App Control"; continue }
+      if (-not (Test-SacAllowsDll $p.FullName)) { Write-Log "Prebuilt $($p.Name) is blocked by Smart App Control (error $script:LastDllError)"; continue }
       $name = '{0}_{1}_{2}.dll' -f $script:ModId, $ver, (Get-Random -Minimum 100000 -Maximum 999999)
       Copy-Item $p.FullName "$modsDir\$name"
-      if (Test-SacAllowsDll "$modsDir\$name") { $dllName = $name; Write-Log "Using prebuilt mod build $($p.Name)"; break }
+      # the fresh copy can be refused for a few minutes while it's being scanned (2026-12-05: a build SAC allowed
+      # was "blocked" right after the copy, error 126), so give it a short while before compiling a new one (~2 min)
+      if (Wait-SacAllowsDll "$modsDir\$name" 40) { $dllName = $name; Write-Log "Using prebuilt mod build $($p.Name)"; break }
+      Write-Log "Copy of prebuilt $($p.Name) is refused (error $script:LastDllError)"
       Remove-Item "$modsDir\$name" -ErrorAction SilentlyContinue
     }
   }
@@ -410,7 +426,7 @@ function Install-StylerMod {
     $p.WaitForExit()
     if ($p.ExitCode -ne 0) { throw "Mod compile failed: $($err.Result)" }
     if (Wait-SacAllowsDll $dll) { $dllName = $name }
-    else { Write-Log "New build $name is blocked by Smart App Control, retrying"; Remove-Item $dll -ErrorAction SilentlyContinue }
+    else { Write-Log "New build $name is blocked by Smart App Control (error $script:LastDllError), retrying"; Remove-Item $dll -ErrorAction SilentlyContinue }
   }
   if (-not $dllName) { throw 'Smart App Control blocks every build of the styler mod, so the tile disguise cannot work on this PC (Smart App Control was left ON).' }
 
@@ -642,7 +658,31 @@ function Uninstall-Windhawk {
   if (Test-Path "$script:WhDir\windhawk.exe") { throw 'Windhawk could not be removed (windhawk.exe is still in use).' }
   if ($others.Count -eq 0) {
     Remove-Item "$env:ProgramData\Windhawk" -Recurse -Force -ErrorAction SilentlyContinue
-    Remove-Item 'HKLM:\SOFTWARE\Windhawk' -Recurse -Force -ErrorAction SilentlyContinue
+    $keys = @('HKLM:\SOFTWARE\Windhawk', 'HKLM:\SOFTWARE\WOW6432Node\Windhawk')
+    foreach ($k in $keys) { Remove-Item $k -Recurse -Force -ErrorAction SilentlyContinue }
+    # First-run test 2026-12-15: HKLM\SOFTWARE\Windhawk (with our mod's ModsWritable key) was still there after the
+    # uninstall. Admins may delete it, so most likely the engine, still loaded in running programs until the next
+    # restart, wrote it again. Test 2 showed it can come back later than a few seconds, so a one-time task always
+    # deletes them again at the next startup (unless Windhawk was installed again), then deletes itself.
+    Register-WindhawkKeysCleanup $keys
   }
   Write-Log 'Windhawk uninstalled.'
+}
+
+# Admin. One-time startup task (SYSTEM): deletes Windhawk's registry keys unless Windhawk was installed again
+# meanwhile, then removes itself. Outside our \StealthTether\ task folder, which the uninstall deletes.
+function Register-WindhawkKeysCleanup([string[]]$Keys) {
+  $name = 'StealthTether-WindhawkCleanup'
+  $list = ($Keys | ForEach-Object { "'$_'" }) -join ','
+  $cmd = "if (-not (Test-Path '$script:WhDir\windhawk.exe')) { foreach (`$k in @($list)) { Remove-Item `$k -Recurse -Force -ErrorAction SilentlyContinue } }; " +
+         "Unregister-ScheduledTask -TaskName '$name' -Confirm:`$false"
+  $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))
+  try {
+    $act = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -EncodedCommand $enc"
+    Register-ScheduledTask -TaskName $name -TaskPath '\' -Action $act -Trigger (New-ScheduledTaskTrigger -AtStartup) `
+      -Principal (New-ScheduledTaskPrincipal -UserId 'SYSTEM' -RunLevel Highest) -Force `
+      -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5)) | Out-Null
+    # (laptop test 3: without -Settings the default "only on AC power" skipped the startup run on battery)
+    Write-Log "Windhawk's registry keys get deleted again at the next restart (its engine may still write them until then)"
+  } catch { Write-Log "Couldn't schedule the Windhawk registry cleanup: $($_.Exception.Message)" }
 }

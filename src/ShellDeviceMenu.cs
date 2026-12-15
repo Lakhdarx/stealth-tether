@@ -59,7 +59,17 @@ namespace StealthTether
                         ci.cbSize = Marshal.SizeOf(typeof(CMINVOKECOMMANDINFO));
                         ci.lpVerb = new IntPtr((int)(e.Id - IdFirst));
                         ci.nShow = 1;
-                        cm.InvokeCommand(ref ci);
+                        // The command can show a modal Windows error box (seen 2026-12-15 with the phone's tethering
+                        // off: "Bluetooth Personal Area Network - An unexpected error occurred. [OK]"), and then
+                        // doesn't return until someone clicks OK (7 minutes in that test). Close such a box.
+                        LastDialogText = null;
+                        uint uiThread = GetCurrentThreadId();
+                        s_watching = true;
+                        using (var watch = new System.Threading.Timer(delegate { if (s_watching) CloseDialogsOf(uiThread); }, null, 500, 500))
+                        {
+                            try { cm.InvokeCommand(ref ci); }
+                            finally { s_watching = false; }   // a late timer tick must not close our own boxes
+                        }
                         invoked = e.Path;
                         return true;
                     }
@@ -69,8 +79,49 @@ namespace StealthTether
             return invoked;
         }
 
+        // Text of the Windows error box that was closed during the last Invoke, or null if there was none.
+        public static volatile string LastDialogText;
+        static volatile bool s_watching;
+
         // ---------- internals ----------
         delegate bool MenuAction(IContextMenu cm, IntPtr hMenu);
+        delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+
+        // Runs on a timer thread while InvokeCommand runs on the UI thread: closes any visible dialog box (class
+        // #32770) owned by the UI thread. Nothing else of ours is a #32770 there during the command.
+        static void CloseDialogsOf(uint uiThread)
+        {
+            try
+            {
+                EnumThreadWindows(uiThread, delegate(IntPtr h, IntPtr l) {
+                    var cls = new StringBuilder(64);
+                    GetClassName(h, cls, cls.Capacity);
+                    if (cls.ToString() != "#32770" || !IsWindowVisible(h)) return true;
+                    var text = new StringBuilder(GetWindowText(h));
+                    EnumChildWindows(h, delegate(IntPtr c, IntPtr l2) {
+                        var cc = new StringBuilder(64);
+                        GetClassName(c, cc, cc.Capacity);
+                        string t = GetWindowText(c);
+                        if (cc.ToString() == "Static" && t.Length > 0) text.Append(": ").Append(t);
+                        return true;
+                    }, IntPtr.Zero);
+                    if (LastDialogText == null) LastDialogText = text.ToString();
+                    PostMessage(h, 0x0111 /*WM_COMMAND*/, new IntPtr(1) /*IDOK*/, IntPtr.Zero);
+                    PostMessage(h, 0x0010 /*WM_CLOSE*/, IntPtr.Zero, IntPtr.Zero);
+                    return true;
+                }, IntPtr.Zero);
+            }
+            catch { }
+        }
+
+        static string GetWindowText(IntPtr h)
+        {
+            int n = GetWindowTextLength(h);
+            if (n <= 0) return "";
+            var sb = new StringBuilder(n + 1);
+            GetWindowText(h, sb, sb.Capacity);
+            return sb.ToString();
+        }
 
         static void WithMenu(string deviceName, MenuAction action)
         {
@@ -188,6 +239,14 @@ namespace StealthTether
 
         [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
         static extern void SHCreateItemFromParsingName(string path, IntPtr pbc, ref Guid riid, out IShellItem item);
+        [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+        [DllImport("user32.dll")] static extern bool EnumThreadWindows(uint threadId, EnumWindowsProc cb, IntPtr lParam);
+        [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc cb, IntPtr lParam);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder sb, int max);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextLength(IntPtr h);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
         [DllImport("user32.dll")] static extern IntPtr CreatePopupMenu();
         [DllImport("user32.dll")] static extern bool DestroyMenu(IntPtr h);
         [DllImport("user32.dll")] static extern int GetMenuItemCount(IntPtr h);

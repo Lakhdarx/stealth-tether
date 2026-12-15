@@ -181,7 +181,8 @@ function Start-DisguiseSetup([switch]$Remove, [switch]$AlsoWindhawk) {
   $src = if (Test-Path $script:InstalledScript) { $script:InstalledScript } else { $script:EntryScript }
   $act = if ($Remove -and $AlsoWindhawk) { 'remove-disguise-all' } elseif ($Remove) { 'remove-disguise' } else { 'setup-disguise' }
   $since = Get-Date
-  try { $p = Start-Process powershell.exe -Verb RunAs -PassThru -Wait -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$src`" $act" }
+  # hidden: no big blue admin console during the setup (test 2026-12-15); its progress is in the popup and the log
+  try { $p = Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -PassThru -Wait -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$src`" $act" }
   catch { throw 'the Windows prompt was declined (No) or closed. Nothing was changed.' }
   if ($p.ExitCode -eq 0) { return $true }
   # the elevated run logs its error; show that instead of "see log"
@@ -215,8 +216,8 @@ function Enable-Stealth([switch]$NoUi) {
   $st = Get-DisguiseState
   if ($st -ne 'current') {
     Write-Log "Disguise setup needed before Stealth ON ($st)"
-    Show-Step $(if ($st -eq 'none') { 'First Stealth ON, one-time setup: click Yes on the Windows prompt. It takes up to 2 minutes; please wait.' }
-                else { 'Updating the disguise first: click Yes on the Windows prompt. It takes up to 2 minutes; please wait.' })
+    Show-Step $(if ($st -eq 'none') { 'First Stealth ON, one-time setup: click Yes on the Windows prompt. It takes up to 6 minutes (an open Settings window gets closed); please wait.' }
+                else { 'Updating the disguise first: click Yes on the Windows prompt. It takes up to 6 minutes (an open Settings window gets closed); please wait.' })
     try { [void](Start-DisguiseSetup) }
     catch {
       Write-Log "Disguise setup before Stealth ON failed: $($_.Exception.Message)"
@@ -330,11 +331,41 @@ function Disable-Stealth {
   Save-Config $cfg
 }
 
+# Stealth ON/OFF, the Internet lock and the tray's auto-reconnect must not overlap, also across processes: a
+# command-line 'off' while the tray runs was undone by the tray's auto-reconnect, which still saw Stealth ON until
+# the very end (2026-12-07). A named mutex, shared by all copies; Windows frees it if its holder dies.
+# Returns the held mutex (give it to Exit-WorkLock), or $null if another copy kept it for $WaitMs.
+function Enter-WorkLock([int]$WaitMs = 0) {
+  $m = New-Object System.Threading.Mutex($false, 'Local\StealthTetherWork')
+  $got = $false
+  try { $got = $m.WaitOne($WaitMs) }
+  catch [System.Threading.AbandonedMutexException] { $got = $true }   # the last holder died: it's ours now
+  if ($got) { return $m }
+  $m.Dispose(); return $null
+}
+function Exit-WorkLock($Lock) {
+  if (-not $Lock) { return }
+  try { $Lock.ReleaseMutex() } catch { }
+  $Lock.Dispose()
+}
+# Command line: wait for the tray to finish what it's doing (a reconnect takes up to ~1 min), then run $Work.
+function Invoke-WithWorkLock([scriptblock]$Work) {
+  $workLock = Enter-WorkLock 0
+  if (-not $workLock) {
+    Write-Log 'Command line: the tray is busy, waiting for it to finish'
+    $workLock = Enter-WorkLock 180000
+    if (-not $workLock) { throw 'Stealth Tether is still busy after 3 minutes; try again later.' }
+  }
+  try { & $Work } finally { Exit-WorkLock $workLock }
+}
+
 # Auto-reconnect: seconds to wait before the next try, after $Fails failed tries in a row (0 = link just dropped).
 function Get-ReconnectWait([int]$Fails) {
   if ($Fails -le 0) { return 30 }
   if ($Fails -eq 1) { return 20 }
-  return [int][Math]::Min(300, 30 * [Math]::Pow(2, $Fails - 1))   # 60, 120, 240, then every 5 min
+  # 60, 120, 240, then every 5 min. The exponent is capped: from the 28th failure on, 30 * 2^27 no longer fit
+  # the int overload of Min, so every timer tick failed and auto-reconnect stopped for good (log 2026-12-12).
+  return [int][Math]::Min(300, 30 * [Math]::Pow(2, [Math]::Min($Fails - 1, 4)))
 }
 
 function Get-StatusText {
@@ -546,6 +577,8 @@ function Start-Tray {
   $runAction = {
     param([scriptblock]$Work, [string]$Label)
     if ($script:Busy) { Show-Step 'Still working on the last step... please wait.'; return }
+    $workLock = Enter-WorkLock 0
+    if (-not $workLock) { Show-Step 'Busy with a command-line Stealth ON/OFF... try again in a moment.'; return }
     $script:Busy = $true; & $refresh; [System.Windows.Forms.Application]::DoEvents()
     $script:LastActionOk = $false
     try {
@@ -556,6 +589,7 @@ function Start-Tray {
       Write-Log "$Label failed: $($_.Exception.Message)"
       Show-Step "$Label didn't finish: $($_.Exception.Message)" -Fail
     } finally {
+      Exit-WorkLock $workLock
       $script:Busy = $false; $script:LastNetCheck = [datetime]::MinValue
       try { & $refresh } catch { Write-Log "Refresh error: $_" }
     }
@@ -650,8 +684,9 @@ function Start-Tray {
   }
   # registers the shortcut while the lock is ticked (so the combo stays free for other apps otherwise)
   $applyLockShortcut = {
-    if (-not $script:Hotkey) { return }
     $c = Get-Config
+    $script:LastLockSetting = [bool]$c.InternetLock   # the timer re-applies when the command line changes it
+    if (-not $script:Hotkey) { return }
     $err = $script:Hotkey.SetLockShortcut($(if ($c.InternetLock) { [string]$c.LockShortcut } else { $null }))
     if ($err -ne 0) { Write-Log "Internet lock shortcut $($c.LockShortcut) not available (error $err, probably used by another app)" }
     $err
@@ -708,7 +743,7 @@ function Start-Tray {
       $later = ''
       # the new version changes the disguise: update the protected copy + tasks now (runs the new file elevated)
       if ((Get-DisguiseState) -ne 'none' -and (Get-ScriptDisguiseVersion $script:InstalledScript) -ne (Get-ScriptDisguiseVersion $script:PfScript)) {
-        Show-Step 'This update also updates the disguise: click Yes on the Windows prompt. It takes up to 2 minutes; please wait.'
+        Show-Step 'This update also updates the disguise: click Yes on the Windows prompt. It takes up to 6 minutes (an open Settings window gets closed); please wait.'
         try {
           [void](Start-DisguiseSetup)
           if ((Get-Config).StealthOn) { Show-Step 'Applying the new disguise...'; [void](Set-TileDisguise $true) }
@@ -863,17 +898,27 @@ function Start-Tray {
       # Dark/light switched while Stealth is ON: the disguise colors are fixed values picked for the theme at the
       # time they're applied, so re-apply them (the task rebuilds them for the new theme; the network is already
       # hidden, so no adapter restart and no internet drop).
+      # Internet lock setting switched on by the command line 'lock': register its shortcut here too
+      if ([bool]$cfg.InternetLock -ne $script:LastLockSetting) { [void](& $applyLockShortcut); & $refresh }
       $dark = Test-DarkMode
       if ($null -eq $script:LastDark) { $script:LastDark = $dark }
-      elseif ($dark -ne $script:LastDark -and -not $script:Busy) {
-        $script:LastDark = $dark
-        if ($cfg.StealthOn) {
-          Write-Log "Windows switched to $(if ($dark) {'dark'} else {'light'}) mode: re-applying the disguise colors"
-          $script:Busy = $true
-          try { [void](Set-TileDisguise $true) } finally { $script:Busy = $false }
-        }
+      elseif ($dark -ne $script:LastDark -and -not $script:Busy -and ($workLock = Enter-WorkLock 0)) {
+        # (lock busy = a command-line ON/OFF runs: try again on a later tick)
+        try {
+          $script:LastDark = $dark
+          if ((Get-Config).StealthOn) {   # read again: a command-line OFF may have finished meanwhile
+            Write-Log "Windows switched to $(if ($dark) {'dark'} else {'light'}) mode: re-applying the disguise colors"
+            $script:Busy = $true
+            [void](Set-TileDisguise $true)
+          }
+        } finally { $script:Busy = $false; Exit-WorkLock $workLock }
       }
-      if ($cfg.StealthOn -and $cfg.AutoReconnect -and -not $script:Busy) {
+      if ($cfg.StealthOn -and $cfg.AutoReconnect -and -not $script:Busy -and ($workLock = Enter-WorkLock 0)) {
+       # Holding the work lock: a command-line ON/OFF can't run meanwhile (it waits), and while one runs this is
+       # skipped. Config read again under the lock: a command-line OFF may have just finished.
+       try {
+        $cfg = Get-Config
+        if (-not ($cfg.StealthOn -and $cfg.AutoReconnect)) { return }
         if ((Get-PanStatus).Up) { $script:DownCount = 0; $script:ReconnectFails = 0 }
         else {
           $script:DownCount++
@@ -917,6 +962,7 @@ function Start-Tray {
             }
           }
         }
+       } finally { Exit-WorkLock $workLock }
       }
     } catch {
       # The phone's network adapter can vanish between two lines of a check (Stealth OFF restarts it, the phone link
@@ -967,11 +1013,28 @@ function Start-Tray {
 
 # ---------------- entry ----------------
 function Invoke-Main([string]$Action) {
+  # no progress bars: nobody sees them (hidden windows), and they make downloads (Windhawk's installer, updates)
+  # much slower in Windows PowerShell 5.1
+  $ProgressPreference = 'SilentlyContinue'
+  # Command-line actions a user types: a failure is logged and shown as one plain line (test 2026-12-15: 'on' with
+  # no phone printed a raw PowerShell error and wasn't logged). Exit code 1 as before.
+  if ($Action -in 'on', 'off', 'lock', 'unlock', 'status', 'phones', 'install', 'update', 'uninstall', 'uninstall-all') {
+    try { Invoke-Action $Action }
+    catch {
+      Write-Log "Command line '$Action' failed: $($_.Exception.Message)"
+      [Console]::Error.WriteLine("Stealth Tether: $($_.Exception.Message)")
+      exit 1
+    }
+    return
+  }
+  Invoke-Action $Action
+}
+function Invoke-Action([string]$Action) {
   switch ($Action) {
     ''          { Start-Tray }
     'tray'      { Start-Tray }
-    'on'        { $r = Enable-Stealth -NoUi; "Stealth ON. Internet: $r" }
-    'off'       { Disable-Stealth; 'Stealth OFF' }
+    'on'        { Invoke-WithWorkLock { $r = Enable-Stealth -NoUi; "Stealth ON. Internet: $r" } }
+    'off'       { Invoke-WithWorkLock { Disable-Stealth; 'Stealth OFF' } }
     'status'    { Get-StatusText }
     'phones'    { Get-NapPhones | Format-Table -AutoSize | Out-String }
     'install'   { Install-App $script:EntryScript; Start-Process $script:DesktopLnk; 'Installed. Shortcuts: Start menu + Desktop.' }
@@ -989,8 +1052,14 @@ function Invoke-Main([string]$Action) {
                             catch { Write-Log "Disguise setup failed: $($_.Exception.Message)"; throw } }
     'disguise-apply-on'  { Set-DisguiseSettings $true }    # run by the elevated scheduled task
     'disguise-apply-off' { Set-DisguiseSettings $false }   # run by the elevated scheduled task
-    'lock'               { Set-InternetLock $true; 'Internet locked.' }
-    'unlock'             { Set-InternetLock $false; 'Internet unlocked.' }
+    # like the tray: locking also ticks the Internet lock setting, so its shortcut can unlock (test 2026-12-15:
+    # locked from here, the shortcut wasn't registered); a running tray picks the setting up within 5 s
+    'lock'               { Invoke-WithWorkLock {
+                             $c = Get-Config
+                             if (-not $c.StealthOn) { throw 'Stealth is OFF; the Internet lock only works while Stealth is ON.' }
+                             if (-not $c.InternetLock) { $c.InternetLock = $true; Save-Config $c; Write-Log 'Internet lock: on (command line)' }
+                             Set-InternetLock $true; "Internet locked. $($c.LockShortcut) or 'unlock' unlocks it." } }
+    'unlock'             { Invoke-WithWorkLock { Set-InternetLock $false; 'Internet unlocked.' } }
     'lock-apply-on'      { Set-InternetLockBinding $true }    # run by the elevated scheduled task
     'lock-apply-off'     { Set-InternetLockBinding $false }   # run by the elevated scheduled task
     'disguise-on'        { Set-TileDisguise $true }

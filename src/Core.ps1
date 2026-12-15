@@ -103,6 +103,9 @@ function Connect-PhonePan([string]$PhoneName, [int]$TimeoutSec = 25) {
     throw "No 'Access point' option on '$PhoneName'. Menu was: " + (($menu | ForEach-Object Path) -join ' | ')
   }
   [void][StealthTether.ShellDeviceMenu]::Invoke($PhoneName, $item.Path)
+  # Windows showed an error box (closed by us; e.g. the phone's tethering is off): no point waiting
+  $box = [StealthTether.ShellDeviceMenu]::LastDialogText
+  if ($box -and -not (Get-PanStatus).Up) { throw "Windows couldn't connect to the phone (it said: $box)." }
   $deadline = (Get-Date).AddSeconds($TimeoutSec)
   while ((Get-Date) -lt $deadline) {
     Wait-Ui 700
